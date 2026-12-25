@@ -270,6 +270,7 @@ export function App() {
           </div>
         ) : pathname === '/admin' ? (
           <AdminPage
+            games={games}
             user={user}
             publicConfig={publicConfig}
             onGoogleAuthenticated={(u) => {

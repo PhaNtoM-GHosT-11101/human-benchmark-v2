@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
   Database,
   Eye,
   Gamepad2,
@@ -13,13 +14,25 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import { BellCurveChart } from '../components/BellCurveChart';
 import { GoogleSignInButton } from '../components/GoogleSignInButton';
-import { fetchAdminOverview, purgeDemoPlayers } from '../lib/api';
-import type { AdminOverview, PublicAdConfig, UserRecord } from '../types/api';
+import { ParticipantChart } from '../components/ParticipantChart';
+import { DISCIPLINE_META } from '../games/registry';
+import { fetchAdminOverview, fetchDistribution, purgeDemoPlayers } from '../lib/api';
+import { formatRawMetric } from '../lib/scoring';
+import type {
+  AdminOverview,
+  GameCatalogItem,
+  GameId,
+  GameTelemetryResponse,
+  PublicAdConfig,
+  UserRecord,
+} from '../types/api';
 
 const ADMIN_SESSION_KEY = 'hb2_admin_token';
 
 interface AdminPageProps {
+  games: GameCatalogItem[];
   user: UserRecord | null;
   publicConfig: PublicAdConfig | null;
   onGoogleAuthenticated: (user: UserRecord) => void;
@@ -41,7 +54,7 @@ function formatUptime(sec: number): string {
   return `${h}h ${m}m`;
 }
 
-export function AdminPage({ user, publicConfig, onGoogleAuthenticated }: AdminPageProps) {
+export function AdminPage({ games, user, publicConfig, onGoogleAuthenticated }: AdminPageProps) {
   const [token, setToken] = useState<string>(() => {
     try {
       return sessionStorage.getItem(ADMIN_SESSION_KEY) || '';
@@ -60,6 +73,10 @@ export function AdminPage({ user, publicConfig, onGoogleAuthenticated }: AdminPa
   const [showDemo, setShowDemo] = useState(false);
   const [playerQuery, setPlayerQuery] = useState('');
   const [activityFilter, setActivityFilter] = useState<'all' | 'visit' | 'run' | 'daily' | 'poll'>('all');
+  const [selectedGameId, setSelectedGameId] = useState<GameId | ''>('');
+  const [gameTelemetry, setGameTelemetry] = useState<GameTelemetryResponse | null>(null);
+  const [gameTelemetryLoading, setGameTelemetryLoading] = useState(false);
+  const [gameTelemetryError, setGameTelemetryError] = useState<string | null>(null);
 
   const loadOverview = useCallback(async (tok?: string, silentOnAuthMiss = false) => {
     setLoading(true);
@@ -133,6 +150,48 @@ export function AdminPage({ user, publicConfig, onGoogleAuthenticated }: AdminPa
       // ignore
     }
   };
+
+  // Default to the most-played real game once overview loads
+  useEffect(() => {
+    if (!data || selectedGameId) return;
+    const sorted = [...data.game_stats].sort((a, b) => b.real_runs - a.real_runs);
+    const firstId = (sorted[0]?.game_id || games[0]?.id || 'reaction_time') as GameId;
+    setSelectedGameId(firstId);
+  }, [data, games, selectedGameId]);
+
+  // Load real per-game distribution, player chart & age stats whenever selection or overview refreshes
+  useEffect(() => {
+    if (!data || !selectedGameId) return;
+    let cancelled = false;
+    setGameTelemetryLoading(true);
+    setGameTelemetryError(null);
+    void fetchDistribution(selectedGameId)
+      .then((res) => {
+        if (!cancelled) setGameTelemetry(res);
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setGameTelemetry(null);
+          setGameTelemetryError(err instanceof Error ? err.message : 'Failed loading game graph');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setGameTelemetryLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [data?.generated_at_ms, selectedGameId]);
+
+  const activeGame = useMemo(
+    () => games.find((g) => g.id === selectedGameId),
+    [games, selectedGameId]
+  );
+
+  const maxAgeRuns = useMemo(() => {
+    if (!gameTelemetry || gameTelemetry.age_stats.length === 0) return 1;
+    return Math.max(1, ...gameTelemetry.age_stats.map((a) => a.runs));
+  }, [gameTelemetry]);
 
   const handlePurgeDemo = async () => {
     if (!data || data.summary.demo_players_in_db === 0) return;
@@ -456,6 +515,169 @@ export function AdminPage({ user, publicConfig, onGoogleAuthenticated }: AdminPa
         </div>
       </section>
 
+      {/* Per-Game Graphs Explorer */}
+      <section
+        id="admin-game-graphs"
+        className="rounded-3xl border-[2.5px] border-[#0E0D0B] bg-[#181612] p-5 sm:p-6 shadow-[6px_6px_0px_#00D4FF] space-y-5"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2.5">
+            <div className="w-9 h-9 rounded-xl bg-[#00D4FF] border-2 border-[#0E0D0B] flex items-center justify-center text-[#0E0D0B] shrink-0">
+              <BarChart3 className="w-4 h-4 stroke-[2.5]" />
+            </div>
+            <div>
+              <h2 className="font-display font-extrabold text-lg text-[#FFF6E5] leading-tight">
+                Game Graphs
+              </h2>
+              <p className="text-[11px] font-mono-tabular text-[#FFF6E5]/60">
+                Real-player distribution, rankings &amp; age brackets for any game.
+              </p>
+            </div>
+          </div>
+
+          <select
+            aria-label="Select game to inspect graphs"
+            value={selectedGameId}
+            onChange={(e) => setSelectedGameId(e.target.value as GameId)}
+            className="px-3 py-2 rounded-xl bg-[#0E0D0B] border-2 border-[#FFF6E5]/20 text-xs font-mono-tabular font-bold text-[#FFF6E5] focus:outline-none focus:border-[#00D4FF] cursor-pointer"
+          >
+            {data.game_stats.map((g) => (
+              <option key={g.game_id} value={g.game_id}>
+                {g.game_name} ({g.real_runs} real runs)
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Quick-pick pills for all games */}
+        <div className="flex flex-wrap gap-1.5">
+          {data.game_stats.map((g) => {
+            const active = selectedGameId === g.game_id;
+            const meta = DISCIPLINE_META[g.game_id as GameId];
+            return (
+              <button
+                key={g.game_id}
+                type="button"
+                onClick={() => setSelectedGameId(g.game_id as GameId)}
+                className={`px-2.5 py-1.5 rounded-xl border font-mono-tabular text-[11px] font-extrabold cursor-pointer transition inline-flex items-center gap-1.5 ${
+                  active
+                    ? 'bg-[#D9FF00] text-[#0E0D0B] border-[#0E0D0B] shadow-[2px_2px_0px_#0E0D0B]'
+                    : 'bg-[#0E0D0B] text-[#FFF6E5]/75 border-[#FFF6E5]/15 hover:border-[#00D4FF] hover:text-[#FFF6E5]'
+                }`}
+              >
+                <span>{meta?.plainTitle ?? g.game_name}</span>
+                <span
+                  className={`px-1.5 py-0.5 rounded text-[9px] ${
+                    active ? 'bg-[#0E0D0B] text-[#D9FF00]' : 'bg-[#FFF6E5]/10 text-[#00D4FF]'
+                  }`}
+                >
+                  {g.real_runs}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+
+        {gameTelemetryError && (
+          <div className="px-3.5 py-2.5 rounded-xl bg-[#FF4D2E]/20 border border-[#FF4D2E] text-xs font-mono-tabular text-[#FFF6E5]">
+            {gameTelemetryError}
+          </div>
+        )}
+
+        {gameTelemetryLoading && !gameTelemetry ? (
+          <div className="py-10 text-center text-xs font-mono-tabular text-[#00D4FF]">
+            Loading game graphs...
+          </div>
+        ) : gameTelemetry ? (
+          <div className="space-y-5">
+            {/* Per-game summary KPIs */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 font-mono-tabular">
+              <div className="rounded-2xl bg-[#0E0D0B] border border-[#FFF6E5]/10 p-3">
+                <div className="text-[10px] uppercase text-[#FFF6E5]/55">Real Runs</div>
+                <div className="text-xl font-extrabold text-[#00D4FF]">{gameTelemetry.real_runs}</div>
+              </div>
+              <div className="rounded-2xl bg-[#0E0D0B] border border-[#FFF6E5]/10 p-3">
+                <div className="text-[10px] uppercase text-[#FFF6E5]/55">Unique Players</div>
+                <div className="text-xl font-extrabold text-[#FF73E6]">{gameTelemetry.unique_players}</div>
+              </div>
+              <div className="rounded-2xl bg-[#0E0D0B] border border-[#FFF6E5]/10 p-3">
+                <div className="text-[10px] uppercase text-[#FFF6E5]/55">Real Mean</div>
+                <div className="text-xl font-extrabold text-[#D9FF00]">
+                  {gameTelemetry.real_runs > 0
+                    ? formatRawMetric(gameTelemetry.mean, gameTelemetry.unit)
+                    : '—'}
+                </div>
+              </div>
+              <div className="rounded-2xl bg-[#0E0D0B] border border-[#FFF6E5]/10 p-3">
+                <div className="text-[10px] uppercase text-[#FFF6E5]/55">Real Median</div>
+                <div className="text-xl font-extrabold text-[#3DFFAE]">
+                  {gameTelemetry.real_runs > 0
+                    ? formatRawMetric(gameTelemetry.median, gameTelemetry.unit)
+                    : '—'}
+                </div>
+              </div>
+            </div>
+
+            {/* Real Player Beeswarm / Distribution Curve */}
+            <div className="rounded-2xl bg-[#0E0D0B] border border-[#FFF6E5]/10 p-4 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="font-display font-extrabold text-sm text-[#FFF6E5]">
+                  {activeGame ? DISCIPLINE_META[activeGame.id]?.plainTitle ?? activeGame.name : selectedGameId} — Score Distribution
+                </h3>
+                <span className="text-[10px] font-mono-tabular text-[#FFF6E5]/55">
+                  {gameTelemetry.real_runs >= 15
+                    ? 'Density curve + player dots'
+                    : `${gameTelemetry.real_runs}/15 real runs before density curve overlay`}
+                </span>
+              </div>
+              <BellCurveChart
+                distribution={gameTelemetry}
+                players={gameTelemetry.players}
+                accentColor={activeGame ? DISCIPLINE_META[activeGame.id]?.accentHex === '#0E0D0B' ? '#D9FF00' : DISCIPLINE_META[activeGame.id]?.accentHex : '#D9FF00'}
+              />
+            </div>
+
+            {/* Player Rankings Bar Chart */}
+            {gameTelemetry.players.length > 0 && (
+              <ParticipantChart
+                rows={gameTelemetry.players}
+                selectedGame={selectedGameId}
+                activeGame={activeGame}
+              />
+            )}
+
+            {/* Age Bracket Breakdown */}
+            {gameTelemetry.age_stats.length > 0 && (
+              <div className="rounded-2xl bg-[#0E0D0B] border border-[#FFF6E5]/10 p-4 space-y-3">
+                <h3 className="font-display font-extrabold text-sm text-[#FFF6E5]">
+                  Age Bracket Breakdown
+                </h3>
+                <div className="space-y-2 font-mono-tabular text-xs">
+                  {gameTelemetry.age_stats.map((a) => {
+                    const pct = Math.max(6, (a.runs / maxAgeRuns) * 100);
+                    return (
+                      <div key={a.bracket} className="grid grid-cols-12 items-center gap-2">
+                        <span className="col-span-2 text-[#FFF6E5]/80 font-bold">{a.bracket}</span>
+                        <div className="col-span-6 h-5 rounded-lg bg-[#181612] border border-[#FFF6E5]/10 overflow-hidden p-0.5">
+                          <div
+                            className="h-full rounded-md bg-[#FF73E6]"
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span className="col-span-4 text-right text-[11px] text-[#FFF6E5]/80 whitespace-nowrap">
+                          {formatRawMetric(a.avg_raw_value, gameTelemetry.unit)}{' '}
+                          <span className="text-[#FFF6E5]/45">({a.runs}r)</span>
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        ) : null}
+      </section>
+
       {/* Top Pages, Referrers & Games */}
       <div className="grid lg:grid-cols-3 gap-5">
         <div className="rounded-3xl border-2 border-[#FFF6E5]/15 bg-[#181612] p-5 space-y-3">
@@ -503,8 +725,19 @@ export function AdminPage({ user, publicConfig, onGoogleAuthenticated }: AdminPa
             {data.game_stats.map((g) => {
               const count = showDemo ? g.total_runs : g.real_runs;
               const pct = count > 0 ? Math.max(5, (count / maxGameRuns) * 100) : 0;
+              const isSelected = selectedGameId === g.game_id;
               return (
-                <div key={g.game_id} className="space-y-1">
+                <button
+                  key={g.game_id}
+                  type="button"
+                  onClick={() => {
+                    setSelectedGameId(g.game_id as GameId);
+                    document.getElementById('admin-game-graphs')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                  }}
+                  className={`w-full text-left space-y-1 p-1.5 -mx-1.5 rounded-lg transition cursor-pointer ${
+                    isSelected ? 'bg-[#00D4FF]/15 ring-1 ring-[#00D4FF]/50' : 'hover:bg-[#FFF6E5]/[0.04]'
+                  }`}
+                >
                   <div className="flex justify-between gap-2">
                     <span className="truncate text-[#FFF6E5]/90">{g.game_name}</span>
                     <span className="text-[#00D4FF] font-bold shrink-0">{count}</span>
@@ -512,7 +745,7 @@ export function AdminPage({ user, publicConfig, onGoogleAuthenticated }: AdminPa
                   <div className="h-2 rounded bg-[#0E0D0B] overflow-hidden">
                     <div className="h-full bg-[#00D4FF] rounded" style={{ width: `${pct}%` }} />
                   </div>
-                </div>
+                </button>
               );
             })}
           </div>
