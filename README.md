@@ -2,6 +2,8 @@
 
 **High-Velocity Cognitive Telemetry & Daily Perceptual Calibration Arena**
 
+[**Play Live →**](https://human-benchmark-v2.onrender.com) · [**Daily Challenge →**](https://human-benchmark-v2.onrender.com/daily) · [**Public Leaderboard & Chart →**](https://human-benchmark-v2.onrender.com/leaderboard)
+
 Human Benchmark v2 unifies raw cognitive & motor hardware benchmarks (inspired by *Human Benchmark*) with daily psychophysical calibration challenges (inspired by *Perceptle*) inside a single **compiled native Rust executable** backed by SQLite WAL, optional persistent **Turso** sync, an O(1) in-memory percentile histogram engine, WebSocket live telemetry, Google Sign-In, and a zero-bloat React + TypeScript + WebAudio PWA frontend.
 
 ---

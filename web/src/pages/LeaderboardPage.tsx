@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Trophy } from 'lucide-react';
 import { AdSlot } from '../components/AdSlot';
+import { ParticipantChart } from '../components/ParticipantChart';
 import { displayTitle } from '../games/registry';
 import { fetchLeaderboard } from '../lib/api';
 import { ageBracket, formatRawMetric, rankColor } from '../lib/scoring';
@@ -80,6 +81,10 @@ export function LeaderboardPage({ games, publicConfig, onNavigate }: Leaderboard
           </button>
         ))}
       </div>
+
+      {!loading && filteredRows.length > 0 && (
+        <ParticipantChart rows={filteredRows} selectedGame={selected} activeGame={activeGame} />
+      )}
 
       <div className="arena-stage rounded-3xl p-5 sm:p-6">
         {loading ? (

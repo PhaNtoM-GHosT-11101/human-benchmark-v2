@@ -81,3 +81,15 @@ SPONSOR_NAME=Your Brand Name
 SPONSOR_TAGLINE=Short 1-line sponsor description
 SPONSOR_URL=https://sponsor.example.com
 ```
+
+---
+
+## 5. Private Admin Telemetry Dashboard (`/admin`)
+
+Visit `https://your-domain/admin` to inspect unique visitors, page views, bot vs human traffic, traffic sources, 14-day activity charts, game popularity, real vs seeded demo players, and a live activity timeline.
+
+Set a strong random secret in Render environment variables:
+```env
+ADMIN_TOKEN=replace-with-a-long-random-secret
+```
+When `ADMIN_TOKEN` is unset, `/api/admin/overview` stays fail-closed (`403 admin_disabled`). The `/admin` route is disallowed in `/robots.txt`, marked `noindex, nofollow`, and excluded from `/sitemap.xml`.

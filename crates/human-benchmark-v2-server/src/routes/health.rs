@@ -75,7 +75,7 @@ pub async fn robots_txt(State(state): State<Arc<AppState>>, headers: HeaderMap) 
     let base = resolve_base_url(&headers, state.config.public_base_url.as_deref());
     (
         [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
-        format!("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /ws/\n\nSitemap: {base}/sitemap.xml\n"),
+        format!("User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /ws/\nDisallow: /admin\n\nSitemap: {base}/sitemap.xml\n"),
     )
         .into_response()
 }

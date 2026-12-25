@@ -12,9 +12,11 @@ import {
   fetchProfile,
   fetchPublicConfig,
   quickEnterPlayer,
+  recordPageView,
 } from './lib/api';
 import { soundEngine } from './lib/audio';
 import { ageBracket } from './lib/scoring';
+import { AdminPage } from './pages/AdminPage';
 import { ArchivePage } from './pages/ArchivePage';
 import { CombinePage } from './pages/CombinePage';
 import { DailyPage } from './pages/DailyPage';
@@ -167,8 +169,15 @@ export function App() {
   }, [isFocusArena]);
 
   useEffect(() => {
+    if (pathname === '/admin') return;
+    recordPageView(pathname || '/');
+  }, [pathname]);
+
+  useEffect(() => {
     if (activeGame) {
       document.title = `${displayTitle(activeGame)} — Human Benchmark v2`;
+    } else if (pathname === '/admin') {
+      document.title = 'Admin Telemetry — Human Benchmark v2';
     } else if (pathname === '/daily') {
       document.title = 'Daily 5-Round Challenge — Human Benchmark v2';
     } else if (pathname === '/combine') {
@@ -259,6 +268,8 @@ export function App() {
           <div className="max-w-lg mx-auto py-24 text-center font-mono-tabular text-xs font-bold text-[#D9FF00]">
             Initializing...
           </div>
+        ) : pathname === '/admin' ? (
+          <AdminPage />
         ) : pathname === '/daily' ? (
           <DailyPage
             requestedDay={requestedDay}

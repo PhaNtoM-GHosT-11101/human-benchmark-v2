@@ -21,6 +21,7 @@ use crate::db::{find_user_by_token_hash, UserRecord};
 use crate::error::AppError;
 use crate::state::AppState;
 
+pub mod admin;
 pub mod auth;
 pub mod community;
 pub mod daily;
@@ -60,6 +61,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/daily/leaderboard", get(daily::daily_leaderboard))
         .route("/leaderboard", get(profile::leaderboard))
         .route("/profile", get(profile::get_profile))
+        .route("/analytics/visit", post(admin::record_visit))
+        .route("/admin/overview", get(admin::admin_overview))
         .layer(middleware::from_fn_with_state(state.clone(), rate_limit_mw));
 
     Router::new()

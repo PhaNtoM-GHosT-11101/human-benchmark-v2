@@ -316,6 +316,20 @@ fn run_migrations(conn: &Connection) -> Result<(), rusqlite::Error> {
             PRIMARY KEY (poll_id, user_id)
         );
         CREATE INDEX IF NOT EXISTS idx_poll_votes_poll ON poll_votes(poll_id, option_id);
+
+        CREATE TABLE IF NOT EXISTS page_views (
+            id TEXT PRIMARY KEY,
+            visitor_id TEXT NOT NULL,
+            user_id TEXT,
+            path TEXT NOT NULL,
+            referrer TEXT,
+            user_agent TEXT,
+            is_bot INTEGER NOT NULL DEFAULT 0,
+            created_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS idx_page_views_created ON page_views(created_at DESC);
+        CREATE INDEX IF NOT EXISTS idx_page_views_path ON page_views(path);
+        CREATE INDEX IF NOT EXISTS idx_page_views_visitor ON page_views(visitor_id);
         "#,
     )?;
 
@@ -1727,6 +1741,19 @@ pub async fn ensure_remote_schema(turso: &TursoClient) -> Result<(), String> {
             )",
             Vec::new(),
         ),
+        RemoteStmt::new(
+            "CREATE TABLE IF NOT EXISTS page_views (
+                id TEXT PRIMARY KEY,
+                visitor_id TEXT NOT NULL,
+                user_id TEXT,
+                path TEXT NOT NULL,
+                referrer TEXT,
+                user_agent TEXT,
+                is_bot INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            )",
+            Vec::new(),
+        ),
     ];
     turso.execute_batch(stmts).await?;
     turso.execute_ignore_alter("ALTER TABLE users ADD COLUMN email TEXT").await;
@@ -1765,6 +1792,10 @@ pub async fn hydrate_local_from_turso(turso: &TursoClient, db: &DbPool) -> Resul
             Vec::new(),
         ),
         RemoteStmt::new("SELECT poll_id, user_id, option_id, age_bracket, updated_at FROM poll_votes", Vec::new()),
+        RemoteStmt::new(
+            "SELECT id, visitor_id, user_id, path, referrer, user_agent, is_bot, created_at FROM page_views ORDER BY created_at DESC LIMIT 5000",
+            Vec::new(),
+        ),
     ];
     let results = turso.execute_batch(queries).await?;
     let users_rows = results.first().and_then(|x| x.as_ref()).map(|q| q.rows.clone()).unwrap_or_default();
@@ -1773,9 +1804,11 @@ pub async fn hydrate_local_from_turso(turso: &TursoClient, db: &DbPool) -> Resul
     let best_rows = results.get(3).and_then(|x| x.as_ref()).map(|q| q.rows.clone()).unwrap_or_default();
     let daily_rows = results.get(4).and_then(|x| x.as_ref()).map(|q| q.rows.clone()).unwrap_or_default();
     let poll_rows = results.get(5).and_then(|x| x.as_ref()).map(|q| q.rows.clone()).unwrap_or_default();
+    let view_rows = results.get(6).and_then(|x| x.as_ref()).map(|q| q.rows.clone()).unwrap_or_default();
 
     db.with_writer(|conn| {
         let tx = conn.transaction()?;
+        tx.execute("DELETE FROM page_views", [])?;
         tx.execute("DELETE FROM poll_votes", [])?;
         tx.execute("DELETE FROM daily_attempts", [])?;
         tx.execute("DELETE FROM user_best_scores", [])?;
@@ -1880,6 +1913,23 @@ pub async fn hydrate_local_from_turso(turso: &TursoClient, db: &DbPool) -> Resul
                 ],
             )?;
         }
+        for r in view_rows {
+            if r.len() < 8 { continue; }
+            tx.execute(
+                "INSERT INTO page_views (id, visitor_id, user_id, path, referrer, user_agent, is_bot, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                params![
+                    r[0].as_str().unwrap_or_default(),
+                    r[1].as_str().unwrap_or_default(),
+                    r[2].as_str(),
+                    r[3].as_str().unwrap_or_else(|| "/".to_string()),
+                    r[4].as_str(),
+                    r[5].as_str(),
+                    r[6].as_i64().unwrap_or(0),
+                    r[7].as_i64().unwrap_or(0),
+                ],
+            )?;
+        }
         tx.commit()?;
         Ok(())
     })
@@ -1969,6 +2019,28 @@ pub async fn push_all_local_to_turso(turso: &TursoClient, db: &DbPool) -> Result
                 ));
             }
 
+            let mut v_stmt = conn.prepare(
+                "SELECT id, visitor_id, user_id, path, referrer, user_agent, is_bot, created_at FROM page_views",
+            )?;
+            let v_rows = v_stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, Option<String>>(2)?,
+                    r.get::<_, String>(3)?, r.get::<_, Option<String>>(4)?, r.get::<_, Option<String>>(5)?,
+                    r.get::<_, i64>(6)?, r.get::<_, i64>(7)?,
+                ))
+            })?;
+            for r in v_rows.flatten() {
+                list.push(RemoteStmt::new(
+                    "INSERT OR REPLACE INTO page_views (id, visitor_id, user_id, path, referrer, user_agent, is_bot, created_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                    vec![
+                        HranaArg::text(r.0), HranaArg::text(r.1), HranaArg::opt_text(r.2.as_deref()),
+                        HranaArg::text(r.3), HranaArg::opt_text(r.4.as_deref()), HranaArg::opt_text(r.5.as_deref()),
+                        HranaArg::int(r.6), HranaArg::int(r.7),
+                    ],
+                ));
+            }
+
             Ok(list)
         })
         .map_err(|e| format!("Failed exporting local DB for Turso seed: {e:?}"))?;
@@ -1977,4 +2049,674 @@ pub async fn push_all_local_to_turso(turso: &TursoClient, db: &DbPool) -> Result
         turso.execute_batch(chunk.to_vec()).await?;
     }
     Ok(())
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminSummary {
+    pub unique_visitors: i64,
+    pub unique_visitors_24h: i64,
+    pub total_page_views: i64,
+    pub page_views_24h: i64,
+    pub bot_page_views: i64,
+    pub total_players: i64,
+    pub real_players: i64,
+    pub real_named_players: i64,
+    pub real_registered_players: i64,
+    pub total_runs: i64,
+    pub real_runs: i64,
+    pub total_daily_entries: i64,
+    pub real_daily_entries: i64,
+    pub total_poll_votes: i64,
+    pub active_ws: usize,
+    pub uptime_sec: i64,
+    pub storage_mode: &'static str,
+    pub turso_enabled: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminDailyPoint {
+    pub day: String,
+    pub page_views: i64,
+    pub unique_visitors: i64,
+    pub real_runs: i64,
+    pub new_players: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminPathStat {
+    pub path: String,
+    pub views: i64,
+    pub unique_visitors: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminReferrerStat {
+    pub referrer: String,
+    pub views: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminGameStat {
+    pub game_id: String,
+    pub game_name: String,
+    pub total_runs: i64,
+    pub real_runs: i64,
+    pub unique_players: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminPlayerRow {
+    pub id: String,
+    pub display_name: String,
+    pub username: Option<String>,
+    pub email: Option<String>,
+    pub age: Option<i64>,
+    pub bracket: String,
+    pub avatar_hue: i64,
+    pub account_type: String,
+    pub is_demo: bool,
+    pub runs: i64,
+    pub daily_entries: i64,
+    pub neuro_index: u32,
+    pub tier: String,
+    pub created_at: i64,
+    pub last_seen_at: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminActivityItem {
+    pub kind: String,
+    pub actor: String,
+    pub detail: String,
+    pub meta: String,
+    pub timestamp_ms: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct AdminOverview {
+    pub generated_at_ms: i64,
+    pub summary: AdminSummary,
+    pub daily_traffic: Vec<AdminDailyPoint>,
+    pub top_paths: Vec<AdminPathStat>,
+    pub top_referrers: Vec<AdminReferrerStat>,
+    pub game_stats: Vec<AdminGameStat>,
+    pub players: Vec<AdminPlayerRow>,
+    pub recent_activity: Vec<AdminActivityItem>,
+}
+
+pub struct NewPageViewParams<'a> {
+    pub visitor_id: &'a str,
+    pub user_id: Option<&'a str>,
+    pub path: &'a str,
+    pub referrer: Option<&'a str>,
+    pub user_agent: Option<&'a str>,
+    pub is_bot: bool,
+}
+
+pub fn record_page_view(
+    conn: &mut Connection,
+    input: &NewPageViewParams<'_>,
+) -> Result<String, AppError> {
+    let id = Uuid::new_v4().to_string();
+    let now = Utc::now().timestamp_millis();
+    conn.execute(
+        "INSERT INTO page_views (id, visitor_id, user_id, path, referrer, user_agent, is_bot, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![
+            id,
+            input.visitor_id,
+            input.user_id,
+            input.path,
+            input.referrer,
+            input.user_agent,
+            if input.is_bot { 1_i64 } else { 0_i64 },
+            now,
+        ],
+    )?;
+    Ok(id)
+}
+
+pub fn remote_insert_page_view_stmt(conn: &Connection, id: &str) -> Result<Vec<RemoteStmt>, AppError> {
+    let row = conn
+        .query_row(
+            "SELECT id, visitor_id, user_id, path, referrer, user_agent, is_bot, created_at
+             FROM page_views WHERE id = ?1",
+            params![id],
+            |r| {
+                Ok((
+                    r.get::<_, String>(0)?,
+                    r.get::<_, String>(1)?,
+                    r.get::<_, Option<String>>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, Option<String>>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, i64>(6)?,
+                    r.get::<_, i64>(7)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some(r) = row else {
+        return Ok(Vec::new());
+    };
+    Ok(vec![RemoteStmt::new(
+        "INSERT OR REPLACE INTO page_views (id, visitor_id, user_id, path, referrer, user_agent, is_bot, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        vec![
+            HranaArg::text(r.0),
+            HranaArg::text(r.1),
+            HranaArg::opt_text(r.2.as_deref()),
+            HranaArg::text(r.3),
+            HranaArg::opt_text(r.4.as_deref()),
+            HranaArg::opt_text(r.5.as_deref()),
+            HranaArg::int(r.6),
+            HranaArg::int(r.7),
+        ],
+    )])
+}
+
+fn is_demo_username(username: Option<&str>) -> bool {
+    username
+        .map(|u| {
+            let lower = u.to_ascii_lowercase();
+            crate::seed::DEMO_USERNAMES.contains(&lower.as_str())
+        })
+        .unwrap_or(false)
+}
+
+fn utc_day_from_ms(ts_ms: i64) -> String {
+    chrono::DateTime::from_timestamp_millis(ts_ms)
+        .map(|dt| dt.format("%Y-%m-%d").to_string())
+        .unwrap_or_else(|| Utc::now().format("%Y-%m-%d").to_string())
+}
+
+pub fn load_admin_overview(
+    conn: &Connection,
+    active_ws: usize,
+    uptime_sec: i64,
+    turso_enabled: bool,
+) -> Result<AdminOverview, AppError> {
+    let now_ms = Utc::now().timestamp_millis();
+    let day_ago_ms = now_ms - 86_400_000;
+
+    // 1. Page view aggregates (excluding bots from primary counts)
+    let total_page_views: i64 =
+        conn.query_row("SELECT COUNT(*) FROM page_views WHERE is_bot = 0", [], |r| r.get(0))?;
+    let page_views_24h: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM page_views WHERE is_bot = 0 AND created_at >= ?1",
+        params![day_ago_ms],
+        |r| r.get(0),
+    )?;
+    let bot_page_views: i64 =
+        conn.query_row("SELECT COUNT(*) FROM page_views WHERE is_bot = 1", [], |r| r.get(0))?;
+    let unique_visitors: i64 = conn.query_row(
+        "SELECT COUNT(DISTINCT visitor_id) FROM page_views WHERE is_bot = 0",
+        [],
+        |r| r.get(0),
+    )?;
+    let unique_visitors_24h: i64 = conn.query_row(
+        "SELECT COUNT(DISTINCT visitor_id) FROM page_views WHERE is_bot = 0 AND created_at >= ?1",
+        params![day_ago_ms],
+        |r| r.get(0),
+    )?;
+
+    // 2. Load users and classify demo vs real
+    let mut demo_ids = std::collections::HashSet::<String>::new();
+    struct RawUser {
+        id: String,
+        username: Option<String>,
+        display_name: String,
+        age: Option<i64>,
+        email: Option<String>,
+        has_google: bool,
+        avatar_hue: i64,
+        is_guest: bool,
+        created_at: i64,
+        last_seen_at: i64,
+        is_demo: bool,
+    }
+    let mut raw_users = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT id, username, display_name, age, email, google_sub, avatar_hue, is_guest, created_at, last_seen_at
+             FROM users ORDER BY last_seen_at DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            let username: Option<String> = r.get(1)?;
+            let gsub: Option<String> = r.get(5)?;
+            Ok(RawUser {
+                id: r.get(0)?,
+                is_demo: is_demo_username(username.as_deref()),
+                username,
+                display_name: r.get(2)?,
+                age: r.get(3)?,
+                email: r.get(4)?,
+                has_google: gsub.is_some(),
+                avatar_hue: r.get(6)?,
+                is_guest: r.get::<_, i64>(7)? == 1,
+                created_at: r.get(8)?,
+                last_seen_at: r.get(9)?,
+            })
+        })?;
+        for u in rows {
+            let u = u?;
+            if u.is_demo {
+                demo_ids.insert(u.id.clone());
+            }
+            raw_users.push(u);
+        }
+    }
+
+    let user_names: HashMap<String, String> = raw_users
+        .iter()
+        .map(|u| (u.id.clone(), u.display_name.clone()))
+        .collect();
+
+    let total_players = raw_users.len() as i64;
+    let real_players = raw_users.iter().filter(|u| !u.is_demo).count() as i64;
+    let real_named_players = raw_users
+        .iter()
+        .filter(|u| !u.is_demo && (u.age.is_some() || !u.display_name.starts_with("Guest-")))
+        .count() as i64;
+    let real_registered_players = raw_users
+        .iter()
+        .filter(|u| !u.is_demo && (!u.is_guest || u.has_google))
+        .count() as i64;
+
+    // 3. Best scores & run counts per user & per game
+    let mut user_scores: HashMap<String, HashMap<GameId, f64>> = HashMap::new();
+    let mut user_runs: HashMap<String, i64> = HashMap::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT user_id, game_id, best_normalized_score, run_count FROM user_best_scores",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, f64>(2)?,
+                r.get::<_, i64>(3)?,
+            ))
+        })?;
+        for item in rows {
+            let (uid, slug, norm, count) = item?;
+            if let Some(gid) = GameId::parse(&slug) {
+                user_scores.entry(uid.clone()).or_default().insert(gid, norm);
+            }
+            *user_runs.entry(uid).or_insert(0) += count;
+        }
+    }
+
+    let mut user_daily: HashMap<String, i64> = HashMap::new();
+    let mut total_daily_entries: i64 = 0;
+    let mut real_daily_entries: i64 = 0;
+    {
+        let mut stmt = conn.prepare("SELECT user_id FROM daily_attempts")?;
+        let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+        for item in rows {
+            let uid = item?;
+            total_daily_entries += 1;
+            if !demo_ids.contains(&uid) {
+                real_daily_entries += 1;
+            }
+            *user_daily.entry(uid).or_insert(0) += 1;
+        }
+    }
+
+    let total_poll_votes: i64 =
+        conn.query_row("SELECT COUNT(*) FROM poll_votes", [], |r| r.get(0))?;
+
+    // Game stats + daily real runs
+    let mut total_runs: i64 = 0;
+    let mut real_runs: i64 = 0;
+    let mut game_total: HashMap<GameId, i64> = HashMap::new();
+    let mut game_real: HashMap<GameId, i64> = HashMap::new();
+    let mut game_players: HashMap<GameId, std::collections::HashSet<String>> = HashMap::new();
+    let mut daily_real_runs_map: HashMap<String, i64> = HashMap::new();
+    {
+        let mut stmt = conn.prepare("SELECT user_id, game_id, created_at FROM game_runs")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, i64>(2)?,
+            ))
+        })?;
+        for item in rows {
+            let (uid, slug, ts) = item?;
+            total_runs += 1;
+            let is_demo = demo_ids.contains(&uid);
+            if !is_demo {
+                real_runs += 1;
+                *daily_real_runs_map.entry(utc_day_from_ms(ts)).or_insert(0) += 1;
+            }
+            if let Some(gid) = GameId::parse(&slug) {
+                *game_total.entry(gid).or_insert(0) += 1;
+                if !is_demo {
+                    *game_real.entry(gid).or_insert(0) += 1;
+                }
+                game_players.entry(gid).or_default().insert(uid);
+            }
+        }
+    }
+
+    let mut game_stats: Vec<AdminGameStat> = GameId::ALL
+        .iter()
+        .map(|&gid| AdminGameStat {
+            game_id: gid.as_str().to_string(),
+            game_name: gid.spec().name.to_string(),
+            total_runs: *game_total.get(&gid).unwrap_or(&0),
+            real_runs: *game_real.get(&gid).unwrap_or(&0),
+            unique_players: game_players.get(&gid).map(|s| s.len() as i64).unwrap_or(0),
+        })
+        .collect();
+    game_stats.sort_by(|a, b| {
+        b.real_runs
+            .cmp(&a.real_runs)
+            .then_with(|| b.total_runs.cmp(&a.total_runs))
+    });
+
+    // 4. Daily traffic over last 14 UTC days
+    let today = Utc::now().date_naive();
+    let mut day_keys = Vec::with_capacity(14);
+    for offset in (0..14).rev() {
+        let d = today - chrono::Duration::days(offset);
+        day_keys.push(d.format("%Y-%m-%d").to_string());
+    }
+    let window_start_ms = (today - chrono::Duration::days(13))
+        .and_hms_opt(0, 0, 0)
+        .map(|dt| dt.and_utc().timestamp_millis())
+        .unwrap_or(0);
+
+    let mut daily_views: HashMap<String, i64> = HashMap::new();
+    let mut daily_visitors: HashMap<String, std::collections::HashSet<String>> = HashMap::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT visitor_id, created_at FROM page_views WHERE is_bot = 0 AND created_at >= ?1",
+        )?;
+        let rows = stmt.query_map(params![window_start_ms], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
+        })?;
+        for item in rows {
+            let (vid, ts) = item?;
+            let day = utc_day_from_ms(ts);
+            *daily_views.entry(day.clone()).or_insert(0) += 1;
+            daily_visitors.entry(day).or_default().insert(vid);
+        }
+    }
+
+    let mut daily_new_players: HashMap<String, i64> = HashMap::new();
+    for u in &raw_users {
+        if !u.is_demo && u.created_at >= window_start_ms {
+            *daily_new_players.entry(utc_day_from_ms(u.created_at)).or_insert(0) += 1;
+        }
+    }
+
+    let daily_traffic = day_keys
+        .into_iter()
+        .map(|day| AdminDailyPoint {
+            page_views: *daily_views.get(&day).unwrap_or(&0),
+            unique_visitors: daily_visitors.get(&day).map(|s| s.len() as i64).unwrap_or(0),
+            real_runs: *daily_real_runs_map.get(&day).unwrap_or(&0),
+            new_players: *daily_new_players.get(&day).unwrap_or(&0),
+            day,
+        })
+        .collect();
+
+    // 5. Top paths & referrers
+    let mut top_paths = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT path, COUNT(*) AS views, COUNT(DISTINCT visitor_id) AS uniq
+             FROM page_views WHERE is_bot = 0
+             GROUP BY path ORDER BY views DESC LIMIT 12",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(AdminPathStat {
+                path: r.get(0)?,
+                views: r.get(1)?,
+                unique_visitors: r.get(2)?,
+            })
+        })?;
+        for row in rows {
+            top_paths.push(row?);
+        }
+    }
+
+    let mut top_referrers = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT COALESCE(NULLIF(referrer, ''), 'Direct / Share') AS ref_src, COUNT(*) AS views
+             FROM page_views WHERE is_bot = 0
+             GROUP BY ref_src ORDER BY views DESC LIMIT 10",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok(AdminReferrerStat {
+                referrer: r.get(0)?,
+                views: r.get(1)?,
+            })
+        })?;
+        for row in rows {
+            top_referrers.push(row?);
+        }
+    }
+
+    // 6. Players list (up to 200, real players first then demo)
+    let mut players: Vec<AdminPlayerRow> = raw_users
+        .into_iter()
+        .map(|u| {
+            let scores = user_scores.get(&u.id);
+            let prof = match scores {
+                Some(m) => compute_neuro_profile(m),
+                None => compute_neuro_profile(&HashMap::new()),
+            };
+            let account_type = if u.is_demo {
+                "demo"
+            } else if u.has_google {
+                "google"
+            } else if !u.is_guest {
+                "registered"
+            } else if u.age.is_some() || !u.display_name.starts_with("Guest-") {
+                "named"
+            } else {
+                "guest"
+            };
+            AdminPlayerRow {
+                bracket: age_bracket(u.age).to_string(),
+                runs: *user_runs.get(&u.id).unwrap_or(&0),
+                daily_entries: *user_daily.get(&u.id).unwrap_or(&0),
+                neuro_index: prof.neuro_index,
+                tier: prof.tier,
+                id: u.id,
+                display_name: u.display_name,
+                username: u.username,
+                email: u.email,
+                age: u.age,
+                avatar_hue: u.avatar_hue,
+                account_type: account_type.to_string(),
+                is_demo: u.is_demo,
+                created_at: u.created_at,
+                last_seen_at: u.last_seen_at,
+            }
+        })
+        .collect();
+    players.sort_by(|a, b| {
+        a.is_demo
+            .cmp(&b.is_demo)
+            .then_with(|| b.last_seen_at.cmp(&a.last_seen_at))
+    });
+    players.truncate(200);
+
+    // 7. Unified recent activity feed (latest 80 items)
+    let mut recent_activity = Vec::new();
+    {
+        let mut stmt = conn.prepare(
+            "SELECT visitor_id, user_id, path, referrer, is_bot, created_at
+             FROM page_views ORDER BY created_at DESC LIMIT 30",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, i64>(4)?,
+                r.get::<_, i64>(5)?,
+            ))
+        })?;
+        for item in rows {
+            let (vid, uid, path, referrer, is_bot, ts) = item?;
+            let actor = uid
+                .as_deref()
+                .and_then(|id| user_names.get(id))
+                .cloned()
+                .unwrap_or_else(|| format!("Visitor {}", &vid[..vid.len().min(6)]));
+            let meta = if is_bot == 1 {
+                "bot".to_string()
+            } else {
+                referrer.unwrap_or_else(|| "direct".to_string())
+            };
+            recent_activity.push(AdminActivityItem {
+                kind: "visit".to_string(),
+                actor,
+                detail: format!("Visited {path}"),
+                meta,
+                timestamp_ms: ts,
+            });
+        }
+    }
+    {
+        let mut stmt = conn.prepare(
+            "SELECT u.display_name, u.username, r.game_id, r.raw_value, r.percentile, r.created_at
+             FROM game_runs r JOIN users u ON u.id = r.user_id
+             ORDER BY r.created_at DESC LIMIT 30",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, f64>(3)?,
+                r.get::<_, f64>(4)?,
+                r.get::<_, i64>(5)?,
+            ))
+        })?;
+        for item in rows {
+            let (name, username, slug, raw, pct, ts) = item?;
+            let demo_tag = if is_demo_username(username.as_deref()) {
+                "demo"
+            } else {
+                "real"
+            };
+            let (gname, unit) = GameId::parse(&slug)
+                .map(|g| (g.spec().name, g.spec().unit))
+                .unwrap_or(("Unknown", ""));
+            recent_activity.push(AdminActivityItem {
+                kind: "run".to_string(),
+                actor: name,
+                detail: format!("{gname}: {:.1} {unit}", raw),
+                meta: format!("Top {:.0}% · {demo_tag}", (100.0 - pct).max(0.1)),
+                timestamp_ms: ts,
+            });
+        }
+    }
+    {
+        let mut stmt = conn.prepare(
+            "SELECT u.display_name, u.username, d.day_utc, d.total_score, d.rank_grade, d.created_at
+             FROM daily_attempts d JOIN users u ON u.id = d.user_id
+             ORDER BY d.created_at DESC LIMIT 15",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, f64>(3)?,
+                r.get::<_, String>(4)?,
+                r.get::<_, i64>(5)?,
+            ))
+        })?;
+        for item in rows {
+            let (name, username, day, score, grade, ts) = item?;
+            let demo_tag = if is_demo_username(username.as_deref()) {
+                "demo"
+            } else {
+                "real"
+            };
+            recent_activity.push(AdminActivityItem {
+                kind: "daily".to_string(),
+                actor: name,
+                detail: format!("Daily {day}: {score:.1} ({grade})"),
+                meta: demo_tag.to_string(),
+                timestamp_ms: ts,
+            });
+        }
+    }
+    {
+        let mut stmt = conn.prepare(
+            "SELECT u.display_name, u.username, p.option_id, p.age_bracket, p.updated_at
+             FROM poll_votes p JOIN users u ON u.id = p.user_id
+             ORDER BY p.updated_at DESC LIMIT 15",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, Option<String>>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
+        })?;
+        for item in rows {
+            let (name, username, opt_id, br, ts) = item?;
+            let demo_tag = if is_demo_username(username.as_deref()) {
+                "demo"
+            } else {
+                "real"
+            };
+            recent_activity.push(AdminActivityItem {
+                kind: "poll".to_string(),
+                actor: name,
+                detail: format!("Voted: {opt_id} ({br})"),
+                meta: demo_tag.to_string(),
+                timestamp_ms: ts,
+            });
+        }
+    }
+    recent_activity.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
+    recent_activity.truncate(80);
+
+    Ok(AdminOverview {
+        generated_at_ms: now_ms,
+        summary: AdminSummary {
+            unique_visitors,
+            unique_visitors_24h,
+            total_page_views,
+            page_views_24h,
+            bot_page_views,
+            total_players,
+            real_players,
+            real_named_players,
+            real_registered_players,
+            total_runs,
+            real_runs,
+            total_daily_entries,
+            real_daily_entries,
+            total_poll_votes,
+            active_ws,
+            uptime_sec,
+            storage_mode: if turso_enabled {
+                "turso+sqlite-wal"
+            } else {
+                "sqlite-wal-mmap"
+            },
+            turso_enabled,
+        },
+        daily_traffic,
+        top_paths,
+        top_referrers,
+        game_stats,
+        players,
+        recent_activity,
+    })
 }

@@ -163,7 +163,7 @@ export function AuthModal({
               <p className="text-[11px] text-[#0E0D0B]/70 leading-snug">
                 Add <code className="font-bold">GOOGLE_CLIENT_ID</code> in Render env vars with Authorized JS Origin{' '}
                 <code className="font-bold break-all">
-                  {typeof window !== 'undefined' ? window.location.origin : 'https://human-benchmark-v2-08fx.onrender.com'}
+                  {typeof window !== 'undefined' ? window.location.origin : 'https://human-benchmark-v2.onrender.com'}
                 </code>{' '}
                 to activate 1-tap Gmail login. Meanwhile, Name &amp; Age or Handle works immediately below!
               </p>

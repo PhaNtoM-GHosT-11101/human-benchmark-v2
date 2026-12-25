@@ -107,6 +107,7 @@ pub struct AppConfig {
     pub google_client_id: Option<String>,
     pub public_base_url: Option<String>,
     pub google_site_verification: Option<String>,
+    pub admin_token: Option<String>,
     pub ads: AdConfig,
 }
 
@@ -141,6 +142,7 @@ impl AppConfig {
             .map(|u| u.trim_end_matches('/').to_string())
             .filter(|s| !s.is_empty());
         let google_site_verification = opt_env("GOOGLE_SITE_VERIFICATION");
+        let admin_token = opt_env("ADMIN_TOKEN");
 
         Self {
             host,
@@ -154,6 +156,7 @@ impl AppConfig {
             google_client_id,
             public_base_url,
             google_site_verification,
+            admin_token,
             ads: AdConfig::from_env(),
         }
     }

@@ -20,6 +20,23 @@ struct DemoPlayer {
     poll_choice: &'static str,
 }
 
+pub const DEMO_USERNAMES: &[&str] = &[
+    "aarav_v",
+    "maya_lin",
+    "kenji_k",
+    "elena_r",
+    "chloe_b",
+    "samir_p",
+    "priya_n",
+    "marcus_t",
+    "devon_c",
+    "nora_w",
+    "lucas_m",
+    "hana_s",
+    "tariq_z",
+    "claire_d",
+];
+
 const DEMO_PLAYERS: &[DemoPlayer] = &[
     DemoPlayer { username: "aarav_v", display_name: "Aarav", age: 21, hue: 195, skill: 1.05, poll_choice: "reflex" },
     DemoPlayer { username: "maya_lin", display_name: "Maya", age: 27, hue: 330, skill: 0.9, poll_choice: "memory" },

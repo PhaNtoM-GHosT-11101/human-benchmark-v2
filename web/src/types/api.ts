@@ -335,3 +335,88 @@ export interface PublicAdConfig {
   google_client_id: string | null;
   turso_enabled: boolean;
 }
+
+export interface AdminSummary {
+  unique_visitors: number;
+  unique_visitors_24h: number;
+  total_page_views: number;
+  page_views_24h: number;
+  bot_page_views: number;
+  total_players: number;
+  real_players: number;
+  real_named_players: number;
+  real_registered_players: number;
+  total_runs: number;
+  real_runs: number;
+  total_daily_entries: number;
+  real_daily_entries: number;
+  total_poll_votes: number;
+  active_ws: number;
+  uptime_sec: number;
+  storage_mode: string;
+  turso_enabled: boolean;
+}
+
+export interface AdminDailyPoint {
+  day: string;
+  page_views: number;
+  unique_visitors: number;
+  real_runs: number;
+  new_players: number;
+}
+
+export interface AdminPathStat {
+  path: string;
+  views: number;
+  unique_visitors: number;
+}
+
+export interface AdminReferrerStat {
+  referrer: string;
+  views: number;
+}
+
+export interface AdminGameStat {
+  game_id: string;
+  game_name: string;
+  total_runs: number;
+  real_runs: number;
+  unique_players: number;
+}
+
+export interface AdminPlayerRow {
+  id: string;
+  display_name: string;
+  username: string | null;
+  email: string | null;
+  age: number | null;
+  bracket: string;
+  avatar_hue: number;
+  account_type: 'demo' | 'google' | 'registered' | 'named' | 'guest' | string;
+  is_demo: boolean;
+  runs: number;
+  daily_entries: number;
+  neuro_index: number;
+  tier: string;
+  created_at: number;
+  last_seen_at: number;
+}
+
+export interface AdminActivityItem {
+  kind: 'visit' | 'run' | 'daily' | 'poll' | string;
+  actor: string;
+  detail: string;
+  meta: string;
+  timestamp_ms: number;
+}
+
+export interface AdminOverview {
+  generated_at_ms: number;
+  summary: AdminSummary;
+  daily_traffic: AdminDailyPoint[];
+  top_paths: AdminPathStat[];
+  top_referrers: AdminReferrerStat[];
+  game_stats: AdminGameStat[];
+  players: AdminPlayerRow[];
+  recent_activity: AdminActivityItem[];
+}

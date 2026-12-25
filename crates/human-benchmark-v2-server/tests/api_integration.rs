@@ -25,6 +25,7 @@ async fn test_app() -> (axum::Router, String) {
         google_client_id: None,
         public_base_url: None,
         google_site_verification: None,
+        admin_token: None,
         ads: AdConfig::default(),
     };
     let state = AppState::build(cfg).await.expect("in-memory state");
@@ -285,6 +286,7 @@ async fn seeded_community_provides_initial_baseline() {
         google_client_id: None,
         public_base_url: None,
         google_site_verification: None,
+        admin_token: None,
         ads: AdConfig::default(),
     };
     let state = AppState::build(cfg).await.expect("seeded in-memory state");
@@ -331,6 +333,7 @@ async fn ads_txt_and_public_config_reflect_env_overrides() {
         google_client_id: Some("demo-client.apps.googleusercontent.com".to_string()),
         public_base_url: Some("https://humanbenchmarkv2.example.com".to_string()),
         google_site_verification: Some("verify-token-demo".to_string()),
+        admin_token: None,
         ads,
     };
     let app = build_router(AppState::build(cfg).await.expect("ads state"));
@@ -364,6 +367,7 @@ async fn ads_txt_and_public_config_reflect_env_overrides() {
     assert_eq!(resp.status(), StatusCode::OK);
     let robots = String::from_utf8(resp.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
     assert!(robots.contains("Sitemap: https://humanbenchmarkv2.example.com/sitemap.xml"));
+    assert!(robots.contains("Disallow: /admin"));
 
     let req = Request::builder().method(Method::GET).uri("/play/reaction_time").body(Body::empty()).unwrap();
     let resp = app.clone().oneshot(req).await.unwrap();
@@ -390,4 +394,135 @@ async fn ads_txt_and_public_config_reflect_env_overrides() {
     .await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
     assert_eq!(err["error"]["code"], "unauthorized");
+}
+
+#[tokio::test]
+async fn admin_console_security_and_visit_tracking() {
+    // 1. Disabled when ADMIN_TOKEN is unset
+    let (disabled_app, _) = test_app().await;
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/admin/overview")
+        .header("x-admin-token", "anything")
+        .body(Body::empty())
+        .unwrap();
+    let resp = disabled_app.oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::FORBIDDEN);
+
+    // 2. Enabled with ADMIN_TOKEN
+    let cfg = AppConfig {
+        host: "127.0.0.1".to_string(),
+        port: 0,
+        database_path: ":memory:".to_string(),
+        app_secret: "admin-test-secret".to_string(),
+        cors_origin: "*".to_string(),
+        seed_demo: true,
+        turso_url: None,
+        turso_token: None,
+        google_client_id: None,
+        public_base_url: Some("https://human-benchmark-v2.onrender.com".to_string()),
+        google_site_verification: None,
+        admin_token: Some("super-secret-admin-token".to_string()),
+        ads: AdConfig::default(),
+    };
+    let app = build_router(AppState::build(cfg).await.expect("admin state"));
+
+    // Missing/wrong token -> 401
+    let (status, _) = json_request(&app, Method::GET, "/api/admin/overview", None, None).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/admin/overview")
+        .header("x-admin-token", "wrong-token")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::UNAUTHORIZED);
+
+    // Record real visits (and verify /admin is ignored)
+    let (status, v1) = json_request(
+        &app,
+        Method::POST,
+        "/api/analytics/visit",
+        None,
+        Some(json!({ "path": "/", "visitor_id": "visitor_abc_123", "referrer": "https://linkedin.com/" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v1["recorded"], true);
+
+    let (status, v2) = json_request(
+        &app,
+        Method::POST,
+        "/api/analytics/visit",
+        None,
+        Some(json!({ "path": "/leaderboard", "visitor_id": "visitor_abc_123" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v2["recorded"], true);
+
+    let (status, v_admin) = json_request(
+        &app,
+        Method::POST,
+        "/api/analytics/visit",
+        None,
+        Some(json!({ "path": "/admin", "visitor_id": "visitor_abc_123" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(v_admin["recorded"], false);
+
+    // Valid bot visit should not inflate human counts
+    let req = Request::builder()
+        .method(Method::POST)
+        .uri("/api/analytics/visit")
+        .header("content-type", "application/json")
+        .header("user-agent", "Googlebot/2.1")
+        .body(Body::from(json!({ "path": "/", "visitor_id": "bot_visitor_1" }).to_string()))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+
+    // Add a real named player
+    let (status, _) = json_request(
+        &app,
+        Method::POST,
+        "/api/auth/enter",
+        None,
+        Some(json!({ "display_name": "Riya", "age": 21 })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    // Authorized overview check
+    let req = Request::builder()
+        .method(Method::GET)
+        .uri("/api/admin/overview")
+        .header("x-admin-token", "super-secret-admin-token")
+        .body(Body::empty())
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let body = serde_json::from_slice::<Value>(
+        &resp.into_body().collect().await.unwrap().to_bytes(),
+    )
+    .unwrap();
+    assert_eq!(body["summary"]["unique_visitors"], 1);
+    assert_eq!(body["summary"]["total_page_views"], 2);
+    assert_eq!(body["summary"]["bot_page_views"], 1);
+    assert_eq!(body["summary"]["real_players"], 1);
+    assert_eq!(body["summary"]["real_named_players"], 1);
+    assert!(body["summary"]["total_players"].as_i64().unwrap() >= 15);
+    assert_eq!(body["daily_traffic"].as_array().unwrap().len(), 14);
+    assert!(!body["game_stats"].as_array().unwrap().is_empty());
+    assert!(!body["recent_activity"].as_array().unwrap().is_empty());
+
+    // /admin HTML must be noindex, nofollow
+    let req = Request::builder().method(Method::GET).uri("/admin").body(Body::empty()).unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    let html = String::from_utf8(resp.into_body().collect().await.unwrap().to_bytes().to_vec()).unwrap();
+    assert!(html.contains("noindex, nofollow"));
 }

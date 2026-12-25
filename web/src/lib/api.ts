@@ -1,4 +1,5 @@
 import type {
+  AdminOverview,
   CommunitySnapshot,
   DailyFetchResponse,
   DailyLeaderboardEntry,
@@ -213,4 +214,55 @@ export async function fetchProfile(username?: string): Promise<ProfileResponse> 
 
 export async function fetchPublicConfig(): Promise<PublicAdConfig> {
   return request<PublicAdConfig>('/api/config/public');
+}
+
+const VISITOR_KEY = 'hb2_vid';
+
+export function getVisitorId(): string {
+  try {
+    const existing = localStorage.getItem(VISITOR_KEY);
+    if (existing && existing.length >= 8) return existing;
+    const generated =
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `v_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 12)}`;
+    localStorage.setItem(VISITOR_KEY, generated);
+    return generated;
+  } catch {
+    return `v_${Date.now().toString(36)}`;
+  }
+}
+
+export function recordPageView(path: string): void {
+  if (!path || path.startsWith('/admin') || path.startsWith('/api')) return;
+  const token = getStoredToken();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (token) headers.Authorization = `Bearer ${token}`;
+  void fetch('/api/analytics/visit', {
+    method: 'POST',
+    headers,
+    keepalive: true,
+    body: JSON.stringify({
+      path,
+      visitor_id: getVisitorId(),
+      referrer: typeof document !== 'undefined' ? document.referrer || undefined : undefined,
+    }),
+  }).catch(() => {});
+}
+
+export async function fetchAdminOverview(adminToken: string): Promise<AdminOverview> {
+  const res = await fetch('/api/admin/overview', {
+    method: 'GET',
+    headers: { 'x-admin-token': adminToken },
+    cache: 'no-store',
+  });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) {
+    const msg = data?.error?.message ?? `Request failed (${res.status})`;
+    const err = new Error(msg) as Error & { status?: number };
+    err.status = res.status;
+    throw err;
+  }
+  return data as AdminOverview;
 }

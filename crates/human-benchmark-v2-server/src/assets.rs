@@ -88,6 +88,12 @@ fn seo_for_path(path: &str) -> SeoMeta {
             keywords: "daily challenge archive, perceptual puzzle archive, human benchmark v2".to_string(),
             canonical_path: "/archive".to_string(),
         },
+        "/admin" => SeoMeta {
+            title: "Admin Telemetry — Human Benchmark v2".to_string(),
+            description: "Private administrator analytics console.".to_string(),
+            keywords: "admin".to_string(),
+            canonical_path: "/admin".to_string(),
+        },
         "/advertise" => SeoMeta {
             title: "Advertise & Sponsorships — Human Benchmark v2".to_string(),
             description: "AdSense configuration, /ads.txt verification, and distraction-free sponsorship placements on Human Benchmark v2.".to_string(),
@@ -248,9 +254,14 @@ fn render_seo_html(
         })
         .unwrap_or_default();
 
+    let robots_content = if path == "/admin" || path.starts_with("/admin/") {
+        "noindex, nofollow"
+    } else {
+        "index, follow, max-image-preview:large"
+    };
     let seo_head_extra = format!(
         "{verification_tag}<link rel=\"canonical\" href=\"{esc_canon}\" />\n    \
-         <meta name=\"robots\" content=\"index, follow, max-image-preview:large\" />\n    \
+         <meta name=\"robots\" content=\"{robots_content}\" />\n    \
          <meta name=\"keywords\" content=\"{esc_kw}\" />\n    \
          <meta property=\"og:site_name\" content=\"Human Benchmark v2\" />\n    \
          <meta property=\"og:url\" content=\"{esc_canon}\" />\n    \
