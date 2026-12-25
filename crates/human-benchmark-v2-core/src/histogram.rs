@@ -21,51 +21,32 @@ pub struct DistributionReport {
     pub bins: Vec<DistributionBucket>,
 }
 
-/// O(1) empirical + scientific-prior percentile & histogram tracker per game.
+/// Exact empirical histogram & percentile tracker built strictly from recorded real runs.
+/// No synthetic Gaussian prior counts are mixed into reported bins, mean, median, or percentiles.
 #[derive(Debug, Clone)]
 pub struct GameHistogram {
     pub game_id: GameId,
     pub domain_min: f64,
     pub domain_max: f64,
     pub higher_is_better: bool,
-    pub prior_bins: [f64; HISTOGRAM_BINS],
     pub real_bins: [u64; HISTOGRAM_BINS],
     pub real_runs: u64,
     pub real_sum: f64,
+    values: Vec<f64>,
 }
 
 impl GameHistogram {
     pub fn new(game_id: GameId) -> Self {
         let spec = game_id.spec();
-        let mut prior_bins = [0.0_f64; HISTOGRAM_BINS];
-        let step = (spec.domain_max - spec.domain_min) / HISTOGRAM_BINS as f64;
-        let prior_weight = 500.0;
-
-        let mut raw_pdf = [0.0_f64; HISTOGRAM_BINS];
-        let mut pdf_sum = 0.0;
-        for (i, slot) in raw_pdf.iter_mut().enumerate() {
-            let mid = spec.domain_min + (i as f64 + 0.5) * step;
-            let z = (mid - spec.prior_mean) / spec.prior_std.max(1e-6);
-            let val = (-0.5 * z * z).exp();
-            *slot = val;
-            pdf_sum += val;
-        }
-
-        if pdf_sum > 0.0 {
-            for i in 0..HISTOGRAM_BINS {
-                prior_bins[i] = (raw_pdf[i] / pdf_sum) * prior_weight;
-            }
-        }
-
         Self {
             game_id,
             domain_min: spec.domain_min,
             domain_max: spec.domain_max,
             higher_is_better: spec.higher_is_better,
-            prior_bins,
             real_bins: [0; HISTOGRAM_BINS],
             real_runs: 0,
             real_sum: 0.0,
+            values: Vec::new(),
         }
     }
 
@@ -77,43 +58,36 @@ impl GameHistogram {
     }
 
     pub fn record(&mut self, raw_value: f64) {
+        if !raw_value.is_finite() {
+            return;
+        }
         let idx = self.bin_index(raw_value);
         self.real_bins[idx] = self.real_bins[idx].saturating_add(1);
         self.real_runs = self.real_runs.saturating_add(1);
         self.real_sum += raw_value;
+        self.values.push(raw_value);
     }
 
-    /// Returns global percentile in [0.1, 99.9] (higher = better performance relative to population).
+    /// Returns exact empirical mid-rank percentile in [0.1, 99.9] across real recorded runs.
+    /// Higher percentile = better performance relative to actual players.
     pub fn percentile(&self, raw_value: f64) -> f64 {
-        let step = (self.domain_max - self.domain_min) / HISTOGRAM_BINS as f64;
-        let mut total_weight = 0.0;
-        let mut beaten_weight = 0.0;
-
-        for i in 0..HISTOGRAM_BINS {
-            let w = self.prior_bins[i] + self.real_bins[i] as f64;
-            total_weight += w;
-            let bin_start = self.domain_min + (i as f64) * step;
-            let bin_end = bin_start + step;
-
-            if self.higher_is_better {
-                if raw_value >= bin_end {
-                    beaten_weight += w;
-                } else if raw_value > bin_start {
-                    let frac = (raw_value - bin_start) / step;
-                    beaten_weight += w * frac;
-                }
-            } else if raw_value <= bin_start {
-                beaten_weight += w;
-            } else if raw_value < bin_end {
-                let frac = (bin_end - raw_value) / step;
-                beaten_weight += w * frac;
-            }
-        }
-
-        if total_weight <= 0.0 {
+        if self.values.is_empty() {
             return 50.0;
         }
-        let pct = (beaten_weight / total_weight) * 100.0;
+        let mut worse = 0.0_f64;
+        let mut ties = 0.0_f64;
+        for &v in &self.values {
+            if (v - raw_value).abs() < 1e-9 {
+                ties += 1.0;
+            } else if self.higher_is_better {
+                if v < raw_value {
+                    worse += 1.0;
+                }
+            } else if v > raw_value {
+                worse += 1.0;
+            }
+        }
+        let pct = ((worse + 0.5 * ties) / self.values.len() as f64) * 100.0;
         (pct.clamp(0.1, 99.9) * 10.0).round() / 10.0
     }
 
@@ -121,39 +95,35 @@ impl GameHistogram {
         let spec = self.game_id.spec();
         let step = (self.domain_max - self.domain_min) / HISTOGRAM_BINS as f64;
         let mut bins = Vec::with_capacity(HISTOGRAM_BINS);
-        let mut total = 0.0;
-        let mut weighted_sum = 0.0;
 
         for i in 0..HISTOGRAM_BINS {
             let start = self.domain_min + (i as f64) * step;
             let end = start + step;
-            let mid = (start + end) * 0.5;
-            let count = (self.prior_bins[i] + self.real_bins[i] as f64 * 5.0).round();
-            total += count;
-            weighted_sum += mid * count;
             bins.push(DistributionBucket {
                 start: (start * 10.0).round() / 10.0,
                 end: (end * 10.0).round() / 10.0,
-                count,
+                count: self.real_bins[i] as f64,
             });
         }
 
-        let mut cumulative = 0.0;
-        let mut median = spec.prior_mean;
-        for b in &bins {
-            cumulative += b.count;
-            if cumulative >= total * 0.5 {
-                median = ((b.start + b.end) * 0.5 * 10.0).round() / 10.0;
-                break;
-            }
-        }
-
-        let mean = if self.real_runs >= 10 {
-            (self.real_sum / self.real_runs as f64 * 10.0).round() / 10.0
-        } else if total > 0.0 {
-            (weighted_sum / total * 10.0).round() / 10.0
+        let mean = if self.real_runs > 0 {
+            ((self.real_sum / self.real_runs as f64) * 10.0).round() / 10.0
         } else {
-            spec.prior_mean
+            0.0
+        };
+
+        let median = if self.values.is_empty() {
+            0.0
+        } else {
+            let mut sorted = self.values.clone();
+            sorted.sort_by(|a, b| a.total_cmp(b));
+            let mid = sorted.len() / 2;
+            let med = if sorted.len().is_multiple_of(2) {
+                (sorted[mid - 1] + sorted[mid]) * 0.5
+            } else {
+                sorted[mid]
+            };
+            (med * 10.0).round() / 10.0
         };
 
         DistributionReport {
@@ -173,9 +143,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn reaction_time_lower_is_higher_percentile() {
+    fn empty_histogram_has_zero_fake_counts() {
         let h = GameHistogram::new(GameId::ReactionTime);
-        assert!(h.percentile(175.0) > 85.0);
-        assert!(h.percentile(340.0) < 15.0);
+        let rep = h.report();
+        assert_eq!(rep.real_runs, 0);
+        assert_eq!(rep.mean, 0.0);
+        assert_eq!(rep.median, 0.0);
+        assert_eq!(rep.bins.iter().map(|b| b.count).sum::<f64>(), 0.0);
+        assert_eq!(h.percentile(200.0), 50.0);
+    }
+
+    #[test]
+    fn reaction_time_lower_is_higher_percentile_from_real_runs() {
+        let mut h = GameHistogram::new(GameId::ReactionTime);
+        for v in [180.0, 220.0, 250.0, 290.0, 340.0] {
+            h.record(v);
+        }
+        let rep = h.report();
+        assert_eq!(rep.real_runs, 5);
+        assert_eq!(rep.mean, 256.0);
+        assert_eq!(rep.median, 250.0);
+        assert_eq!(rep.bins.iter().map(|b| b.count).sum::<f64>(), 5.0);
+        assert_eq!(h.percentile(180.0), 90.0);
+        assert_eq!(h.percentile(250.0), 50.0);
+        assert_eq!(h.percentile(340.0), 10.0);
     }
 }

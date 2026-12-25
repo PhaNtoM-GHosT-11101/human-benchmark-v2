@@ -110,13 +110,23 @@ export function ResultModal({
       )}
 
       <div className="rounded-2xl bg-[#0E0D0B] text-[#FFF6E5] border-2 border-[#0E0D0B] p-4">
-        <div className="flex items-center justify-between text-xs font-mono-tabular text-zinc-400 mb-2">
-          <span>Population Curve</span>
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-tabular text-zinc-400 mb-2">
           <span>
-            Median {result.distribution.median} {game.unit} · Neuro-Index {result.neuro_profile.neuro_index}
+            Population Curve ({result.distribution.real_runs}{' '}
+            {result.distribution.real_runs === 1 ? 'real run' : 'real runs'})
+          </span>
+          <span>
+            {result.distribution.real_runs > 0
+              ? `Median ${result.distribution.median} ${game.unit} · Mean ${result.distribution.mean} ${game.unit} · Neuro-Index ${result.neuro_profile.neuro_index}`
+              : `Neuro-Index ${result.neuro_profile.neuro_index}`}
           </span>
         </div>
         <BellCurveChart distribution={result.distribution} userValue={result.raw_value} accentColor="#D9FF00" />
+        {result.distribution.real_runs < 3 && (
+          <div className="mt-2 text-[10px] font-mono-tabular text-[#FFF6E5]/55 text-center">
+            Built purely from real player runs — share this link to sharpen the distribution curve.
+          </div>
+        )}
       </div>
 
       <div className="flex flex-wrap items-center justify-between gap-3">

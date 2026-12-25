@@ -180,12 +180,13 @@ export function GameArenaPage({
               </strong>
             </span>
           )}
-          {telemetry && (
+          {telemetry && telemetry.real_runs > 0 && (
             <span>
               Pool Median:{' '}
               <strong className="text-[#FFF6E5]">
                 {telemetry.median} {game.unit}
-              </strong>
+              </strong>{' '}
+              <span className="text-[#FFF6E5]/45">({telemetry.real_runs})</span>
             </span>
           )}
         </div>

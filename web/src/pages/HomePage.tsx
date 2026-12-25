@@ -365,16 +365,22 @@ export function HomePage({
                 <div className="flex justify-between px-2 py-1 rounded bg-[#1A1814]">
                   <span className="text-[#FFF6E5]/75">Pool Avg Neuro-Index</span>
                   <span className="font-extrabold text-[#D9FF00]">
-                    {Math.round(community?.summary.avg_neuro_index ?? 620)} pts
+                    {community && community.summary.avg_neuro_index > 0
+                      ? `${Math.round(community.summary.avg_neuro_index)} pts`
+                      : '—'}
                   </span>
                 </div>
                 <div className="flex justify-between px-2 py-1 rounded bg-[#1A1814]">
-                  <span className="text-[#FFF6E5]/75">Avg Reaction Target</span>
-                  <span className="font-extrabold text-[#3DFFAE]">245 ms</span>
+                  <span className="text-[#FFF6E5]/75">Real Players</span>
+                  <span className="font-extrabold text-[#3DFFAE]">
+                    {community?.summary.total_players ?? 0}
+                  </span>
                 </div>
                 <div className="flex justify-between px-2 py-1 rounded bg-[#1A1814]">
-                  <span className="text-[#FFF6E5]/75">Avg Typing Benchmark</span>
-                  <span className="font-extrabold text-[#FF73E6]">64 WPM</span>
+                  <span className="text-[#FFF6E5]/75">Verified Real Runs</span>
+                  <span className="font-extrabold text-[#FF73E6]">
+                    {community?.summary.total_runs ?? 0}
+                  </span>
                 </div>
               </div>
             )}
@@ -536,9 +542,13 @@ export function HomePage({
                       Best: {formatRawMetric(game.personal_best.best_raw_value, game.unit)} ·{' '}
                       {game.personal_best.run_count} runs
                     </span>
-                  ) : (
+                  ) : game.global_runs > 0 ? (
                     <span className="text-[#0E0D0B]/60">
-                      Avg: {Math.round(game.prior_mean)} {game.unit} · {game.global_runs} runs
+                      {game.global_runs} real {game.global_runs === 1 ? 'run' : 'runs'}
+                    </span>
+                  ) : (
+                    <span className="text-[#0E0D0B]/55">
+                      No runs yet · be first
                     </span>
                   )}
                   <span className="inline-flex items-center gap-1 font-extrabold text-[#0E0D0B] group-hover:translate-x-1 transition-transform">

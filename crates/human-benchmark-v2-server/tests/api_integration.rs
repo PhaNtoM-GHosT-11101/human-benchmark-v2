@@ -155,7 +155,10 @@ async fn full_stack_api_flow_and_anticheat() {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(run_resp["is_personal_best"], true);
-    assert!(run_resp["percentile"].as_f64().unwrap() > 80.0);
+    assert_eq!(run_resp["percentile"], 50.0);
+    assert_eq!(run_resp["distribution"]["real_runs"], 1);
+    assert_eq!(run_resp["distribution"]["mean"], 185.0);
+    assert_eq!(run_resp["distribution"]["median"], 185.0);
 
     // 6.5 Quick Name & Age entry updates player identity before run/poll participation
     let (status, enter_resp) = json_request(
