@@ -109,25 +109,96 @@ export function ResultModal({
         </div>
       )}
 
-      <div className="rounded-2xl bg-[#0E0D0B] text-[#FFF6E5] border-2 border-[#0E0D0B] p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-tabular text-zinc-400 mb-2">
-          <span>
-            Population Curve ({result.distribution.real_runs}{' '}
-            {result.distribution.real_runs === 1 ? 'real run' : 'real runs'})
-          </span>
-          <span>
+      <div className="rounded-2xl bg-[#0E0D0B] text-[#FFF6E5] border-2 border-[#0E0D0B] p-4 space-y-3">
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-tabular">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-extrabold text-[#FFF6E5]">Real Player Distribution</span>
+            <span className="px-2 py-0.5 rounded-md bg-[#3DFFAE]/15 text-[#3DFFAE] text-[10px] font-bold">
+              {result.unique_players} {result.unique_players === 1 ? 'player' : 'players'}
+            </span>
+            <span className="px-2 py-0.5 rounded-md bg-[#D9FF00]/15 text-[#D9FF00] text-[10px] font-bold">
+              {result.distribution.real_runs} {result.distribution.real_runs === 1 ? 'run' : 'runs'}
+            </span>
+          </div>
+          <span className="text-[11px] text-[#FFF6E5]/65">
             {result.distribution.real_runs > 0
-              ? `Median ${result.distribution.median} ${game.unit} · Mean ${result.distribution.mean} ${game.unit} · Neuro-Index ${result.neuro_profile.neuro_index}`
+              ? `Median ${result.distribution.median} ${game.unit} · Mean ${result.distribution.mean} ${game.unit} · Index ${result.neuro_profile.neuro_index}`
               : `Neuro-Index ${result.neuro_profile.neuro_index}`}
           </span>
         </div>
-        <BellCurveChart distribution={result.distribution} userValue={result.raw_value} accentColor="#D9FF00" />
-        {result.distribution.real_runs < 3 && (
-          <div className="mt-2 text-[10px] font-mono-tabular text-[#FFF6E5]/55 text-center">
-            Built purely from real player runs — share this link to sharpen the distribution curve.
-          </div>
-        )}
+
+        <BellCurveChart
+          distribution={result.distribution}
+          players={result.players}
+          userValue={result.raw_value}
+          accentColor="#D9FF00"
+        />
       </div>
+
+      {/* Real Top 10 Players for this Game */}
+      {result.players.length > 0 && (
+        <div className="rounded-2xl bg-[#181612] text-[#FFF6E5] border-2 border-[#0E0D0B] p-4 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-mono-tabular">
+            <span className="font-extrabold text-[#D9FF00] uppercase">
+              Top {Math.min(10, result.players.length)} Real Players · {displayTitle(game)}
+            </span>
+            {onNavigate && (
+              <button
+                type="button"
+                onClick={() => onNavigate('/leaderboard')}
+                className="text-[11px] font-bold text-[#3DFFAE] hover:underline cursor-pointer"
+              >
+                Full Standings →
+              </button>
+            )}
+          </div>
+
+          <div className="space-y-1.5">
+            {(() => {
+              const topTen = result.players.slice(0, 10);
+              const maxScore = Math.max(...topTen.map((x) => x.score), 1);
+              return topTen.map((p) => {
+                const barPct = Math.max(8, Math.min(100, (p.score / maxScore) * 100));
+                const isYou = Math.abs(p.raw_value - result.raw_value) < 1e-6 && p.rank <= 10;
+                return (
+                  <div
+                    key={`${p.rank}-${p.display_name}`}
+                    className={`grid grid-cols-12 items-center gap-2 px-2.5 py-1.5 rounded-xl font-mono-tabular text-[11px] ${
+                      isYou ? 'bg-[#D9FF00]/15 border border-[#D9FF00]/50' : 'bg-[#0E0D0B]'
+                    }`}
+                  >
+                    <div className="col-span-5 sm:col-span-4 flex items-center gap-1.5 min-w-0">
+                      <span className="w-5 text-[10px] font-extrabold text-[#D9FF00] shrink-0">
+                        #{p.rank}
+                      </span>
+                      <span
+                        className="w-2.5 h-2.5 rounded-full border border-[#0E0D0B] shrink-0"
+                        style={{ backgroundColor: `hsl(${p.avatar_hue}, 82%, 62%)` }}
+                      />
+                      <span className="font-bold text-[#FFF6E5] truncate">{p.display_name}</span>
+                      {p.age && <span className="hidden sm:inline text-[9px] text-[#FFF6E5]/50">{p.age}y</span>}
+                    </div>
+
+                    <div className="col-span-4 sm:col-span-5 h-2.5 rounded bg-[#25221C] overflow-hidden">
+                      <div
+                        className="h-full rounded transition-all duration-500"
+                        style={{
+                          width: `${barPct}%`,
+                          backgroundColor: `hsl(${p.avatar_hue}, 82%, 62%)`,
+                        }}
+                      />
+                    </div>
+
+                    <div className="col-span-3 text-right font-extrabold text-[#3DFFAE] whitespace-nowrap">
+                      {formatRawMetric(p.raw_value, game.unit)}
+                    </div>
+                  </div>
+                );
+              });
+            })()}
+          </div>
+        </div>
+      )}
 
       <div className="flex flex-wrap items-center justify-between gap-3">
         <button

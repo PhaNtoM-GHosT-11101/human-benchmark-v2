@@ -159,6 +159,8 @@ async fn full_stack_api_flow_and_anticheat() {
     assert_eq!(run_resp["distribution"]["real_runs"], 1);
     assert_eq!(run_resp["distribution"]["mean"], 185.0);
     assert_eq!(run_resp["distribution"]["median"], 185.0);
+    assert_eq!(run_resp["unique_players"], 1);
+    assert_eq!(run_resp["players"].as_array().unwrap().len(), 1);
 
     // 6.5 Quick Name & Age entry updates player identity before run/poll participation
     let (status, enter_resp) = json_request(
@@ -198,6 +200,8 @@ async fn full_stack_api_flow_and_anticheat() {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(stat_resp["user_recent_runs"].as_array().unwrap().len(), 1);
     assert_eq!(stat_resp["age_stats"][0]["bracket"], "18-24");
+    assert_eq!(stat_resp["unique_players"], 1);
+    assert_eq!(stat_resp["players"][0]["display_name"], "Aditya");
 
     // Replay of same challenge token is rejected
     let (status, _) = json_request(

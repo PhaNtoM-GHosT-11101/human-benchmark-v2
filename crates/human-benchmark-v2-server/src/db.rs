@@ -948,6 +948,18 @@ pub fn load_daily_leaderboard(
     Ok(out)
 }
 
+pub fn count_game_unique_players(conn: &Connection, game_id: GameId) -> Result<usize, AppError> {
+    let sql = format!(
+        "SELECT COUNT(DISTINCT b.user_id)
+         FROM user_best_scores b
+         JOIN users u ON u.id = b.user_id
+         WHERE b.game_id = ?1 AND {}",
+        demo_users_not_in_sql("u.username")
+    );
+    let count: i64 = conn.query_row(&sql, params![game_id.as_str()], |r| r.get(0))?;
+    Ok(count.max(0) as usize)
+}
+
 pub fn load_game_leaderboard(
     conn: &Connection,
     game_id: GameId,

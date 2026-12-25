@@ -14,8 +14,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::challenge::{issue_challenge_token, verify_and_consume_challenge};
 use crate::db::{
-    load_game_age_stats, load_user_bests, load_user_game_history, load_user_neuro_profile,
-    record_game_run, BestScoreRow, GameAgeStat, NewRunParams, RecentRunRow,
+    count_game_unique_players, load_game_age_stats, load_game_leaderboard, load_user_bests,
+    load_user_game_history, load_user_neuro_profile, record_game_run, BestScoreRow, GameAgeStat,
+    GlobalLeaderboardEntry, NewRunParams, RecentRunRow,
 };
 use crate::error::AppError;
 use crate::routes::auth::ensure_actor;
@@ -68,6 +69,8 @@ pub struct SubmitRunResponse {
     pub previous_best: Option<f64>,
     pub neuro_profile: NeuroProfile,
     pub distribution: DistributionReport,
+    pub unique_players: usize,
+    pub players: Vec<GlobalLeaderboardEntry>,
     pub guest_token: Option<String>,
 }
 
@@ -107,6 +110,8 @@ pub async fn list_games(
 pub struct GameTelemetryResponse {
     #[serde(flatten)]
     pub distribution: DistributionReport,
+    pub unique_players: usize,
+    pub players: Vec<GlobalLeaderboardEntry>,
     pub user_recent_runs: Vec<RecentRunRow>,
     pub age_stats: Vec<GameAgeStat>,
 }
@@ -129,20 +134,24 @@ pub async fn game_distribution(
     let user = resolve_optional_user(&state, &headers).await?;
     let uid = user.map(|u| u.id);
     let db = state.db.clone();
-    let (user_recent_runs, age_stats) = tokio::task::spawn_blocking(move || {
+    let (user_recent_runs, age_stats, unique_players, players) = tokio::task::spawn_blocking(move || {
         db.with_reader(|conn| {
             let hist = match uid.as_deref() {
                 Some(id) => load_user_game_history(conn, id, game_id, 8)?,
                 None => Vec::new(),
             };
             let ages = load_game_age_stats(conn, game_id)?;
-            Ok((hist, ages))
+            let count = count_game_unique_players(conn, game_id)?;
+            let board = load_game_leaderboard(conn, game_id, 30)?;
+            Ok((hist, ages, count, board))
         })
     })
     .await??;
 
     Ok(Json(GameTelemetryResponse {
         distribution: report,
+        unique_players,
+        players,
         user_recent_runs,
         age_stats,
     }))
@@ -204,26 +213,29 @@ pub async fn submit_run(
     let gid = req.game_id;
     let raw = req.raw_value;
     let mode_clone = mode.clone();
-    let ((run_id, is_pb, prev_best), neuro_profile, remote_stmts) = tokio::task::spawn_blocking(move || {
-        db.with_writer(|conn| {
-            let res = record_game_run(
-                conn,
-                &NewRunParams {
-                    user_id: &uid,
-                    game_id: gid,
-                    mode: &mode_clone,
-                    raw_value: raw,
-                    normalized_score,
-                    percentile,
-                    metadata_json: &metadata_json,
-                },
-            )?;
-            let prof = load_user_neuro_profile(conn, &uid)?;
-            let stmts = crate::db::remote_upsert_run_stmts(conn, &res.0, &uid, gid)?;
-            Ok((res, prof, stmts))
+    let ((run_id, is_pb, prev_best), neuro_profile, unique_players, players, remote_stmts) =
+        tokio::task::spawn_blocking(move || {
+            db.with_writer(|conn| {
+                let res = record_game_run(
+                    conn,
+                    &NewRunParams {
+                        user_id: &uid,
+                        game_id: gid,
+                        mode: &mode_clone,
+                        raw_value: raw,
+                        normalized_score,
+                        percentile,
+                        metadata_json: &metadata_json,
+                    },
+                )?;
+                let prof = load_user_neuro_profile(conn, &uid)?;
+                let count = count_game_unique_players(conn, gid)?;
+                let board = load_game_leaderboard(conn, gid, 30)?;
+                let stmts = crate::db::remote_upsert_run_stmts(conn, &res.0, &uid, gid)?;
+                Ok((res, prof, count, board, stmts))
+            })
         })
-    })
-    .await??;
+        .await??;
 
     state.spawn_remote_sync(remote_stmts);
 
@@ -267,6 +279,8 @@ pub async fn submit_run(
         previous_best: prev_best,
         neuro_profile,
         distribution,
+        unique_players,
+        players,
         guest_token: new_guest_token,
     }))
 }

@@ -96,6 +96,8 @@ export interface GameAgeStat {
 }
 
 export interface GameTelemetryResponse extends DistributionReport {
+  unique_players: number;
+  players: GlobalLeaderboardEntry[];
   user_recent_runs: RecentRunRow[];
   age_stats: GameAgeStat[];
 }
@@ -120,6 +122,8 @@ export interface SubmitRunResponse {
   previous_best: number | null;
   neuro_profile: NeuroProfile;
   distribution: DistributionReport;
+  unique_players: number;
+  players: GlobalLeaderboardEntry[];
   guest_token: string | null;
 }
 
