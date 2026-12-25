@@ -2683,7 +2683,7 @@ pub fn load_admin_overview(
             });
         }
     }
-    recent_activity.sort_by(|a, b| b.timestamp_ms.cmp(&a.timestamp_ms));
+    recent_activity.sort_by_key(|a| std::cmp::Reverse(a.timestamp_ms));
     recent_activity.truncate(80);
 
     Ok(AdminOverview {

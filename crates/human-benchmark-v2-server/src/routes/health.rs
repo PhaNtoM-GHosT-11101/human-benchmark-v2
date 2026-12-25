@@ -135,7 +135,11 @@ pub async fn health_check(State(state): State<Arc<AppState>>) -> Json<HealthResp
         uptime_sec,
         active_connections: state.active_ws.load(Ordering::Relaxed),
         total_runs: state.total_runs.load(Ordering::Relaxed),
-        storage_mode: "sqlite-wal-mmap",
+        storage_mode: if state.turso.is_some() {
+            "turso+sqlite-wal"
+        } else {
+            "sqlite-wal-mmap"
+        },
     })
 }
 
