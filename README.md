@@ -33,7 +33,7 @@ Traditional cognitive test sites feel clinical and static; modern daily puzzles 
 | **Digit Horizon** | `number_memory` | Memory | `digits` | Progressive digit string recall under timed exposure |
 | **Lexicon Pulse** | `verbal_memory` | Flow | `score` | High-speed `SEEN` vs `NEW` vocabulary classification (`S`/`N` hotkeys) |
 | **Velocity Keys** | `typing_speed` | Flow | `WPM` | Real-time net WPM and accuracy calibration over curated passages |
-| **Wordle** | `wordle` | Flow | `pts` | 6-guess 5-letter word puzzle drawn from 100 common Indian-English words (Random & Daily modes) |
+| **Wordle** | `wordle` | Flow | `pts` | 6-guess 5-letter word puzzle drawn from 100 common English words (Random & Daily modes) |
 
 ### Perceptual & Psychophysical Lab (5)
 | Discipline | Slug | Pillar | Metric | Description |

@@ -279,7 +279,7 @@ export function WordleGame({ onBeginRun, onComplete }: Props) {
 
         <div className="flex items-center gap-2 text-[11px] font-mono-tabular text-[#FFF6E5]/75">
           <span className="px-2.5 py-1 rounded-lg bg-[#0E0D0B] border border-[#FFF6E5]/15">
-            {WORDLE_WORDS.length} Indian-English Words
+            {WORDLE_WORDS.length} Common Words
           </span>
           <span className="px-2.5 py-1 rounded-lg bg-[#0E0D0B] border border-[#FFF6E5]/15">
             Guess {Math.min(rows.length + (status === 'playing' ? 1 : 0), MAX_GUESSES)}/{MAX_GUESSES}
@@ -297,7 +297,7 @@ export function WordleGame({ onBeginRun, onComplete }: Props) {
           <p className="text-xs font-mono-tabular text-[#FFF6E5]/65 text-center">
             Type any 5-letter guess · <span className="text-[#3DFFAE] font-bold">Green</span> exact ·{' '}
             <span className="text-[#FFB800] font-bold">Amber</span> wrong spot · Answers from{' '}
-            {WORDLE_WORDS.length} common Indian-English words
+            {WORDLE_WORDS.length} common English words
           </p>
         ) : null}
       </div>
@@ -347,7 +347,7 @@ export function WordleGame({ onBeginRun, onComplete }: Props) {
                 : `Out of guesses · Answer: ${target} · ${finalScore} pts`}
             </div>
             <div className="text-xs font-mono-tabular opacity-80">
-              {mode === 'daily' ? `Daily Word (${dayUtc})` : 'Random Indian-English Word'} · Press Enter to save score &amp; view rankings
+              {mode === 'daily' ? `Daily Word (${dayUtc})` : 'Random Word'} · Press Enter to save score &amp; view rankings
             </div>
           </div>
 

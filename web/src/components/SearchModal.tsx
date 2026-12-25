@@ -14,7 +14,7 @@ const KEYWORD_SYNONYMS: Record<string, string> = {
   reaction_time: 'reflex speed ms fast click f1 audio reaction benchmark',
   aim_trainer: 'mouse cursor target shooter precision ms click accuracy',
   typing_speed: 'wpm keyboard words speed pace quotes code mechanical',
-  wordle: 'wordle 5 letter word puzzle indian english dictionary daily guess',
+  wordle: 'wordle 5 letter word puzzle common english dictionary daily guess',
   verbal_memory: 'vocabulary words seen new flashcards recall language',
   chimp_test: 'primate working memory eidetic numbers monkey grid',
   visual_memory: 'squares pattern tiles matrix spatial memory 3d',

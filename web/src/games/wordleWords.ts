@@ -2,41 +2,41 @@ export type LetterState = 'correct' | 'present' | 'absent';
 export type WordleMode = 'random' | 'daily';
 
 /**
- * 100 common 5-letter words widely used in everyday Indian English.
+ * 100 common, proper 5-letter English words widely used in everyday India.
  * Strictly unique, uppercase A-Z, singular (no cheap -S plurals).
  */
 export const WORDLE_WORDS: readonly string[] = [
-  // Food, drink & kitchen (22)
+  // Everyday food, kitchen & basics (22)
   'APPLE',
   'MANGO',
-  'CURRY',
-  'SPICE',
+  'DRINK',
+  'TASTE',
   'SUGAR',
   'BREAD',
   'WATER',
   'JUICE',
   'LEMON',
   'ONION',
-  'WHEAT',
-  'GRAIN',
+  'ROUND',
+  'THING',
   'FRUIT',
   'SWEET',
-  'GRAVY',
+  'LATER',
   'LUNCH',
   'CREAM',
   'HONEY',
-  'FEAST',
+  'GREAT',
   'GLASS',
   'PLATE',
   'SPOON',
-  // India, travel & places (15)
-  'INDIA',
+  // Travel, places & daily life (15)
+  'GROUP',
   'TRAIN',
   'METRO',
-  'RUPEE',
-  'LOTUS',
+  'BREAK',
+  'RIGHT',
   'TIGER',
-  'TEMPO',
+  'DRIVE',
   'STATE',
   'RIVER',
   'OCEAN',
@@ -45,11 +45,11 @@ export const WORDLE_WORDS: readonly string[] = [
   'STORE',
   'HOUSE',
   'PLACE',
-  // Indian-English cultural staples & household items (13)
-  'KURTA',
-  'SAREE',
-  'CHAAT',
-  'RAITA',
+  // Common actions & household items (13)
+  'PARTY',
+  'CLOSE',
+  'START',
+  'EARLY',
   'TABLE',
   'CHAIR',
   'CLOCK',
@@ -112,7 +112,7 @@ export const WORDLE_WORDS: readonly string[] = [
   'HEART',
   'VOICE',
   'MAGIC',
-  'PEARL',
+  'FIRST',
 ];
 
 export const MAX_GUESSES = 6;
@@ -199,7 +199,7 @@ export function utcDayString(now: Date = new Date()): string {
 /** Deterministic daily word pick shared globally per UTC date. */
 export function pickDailyWord(dayUtc: string = utcDayString()): string {
   let hash = 2166136261;
-  const input = `hb2-wordle-in:${dayUtc}`;
+  const input = `hb2-wordle:${dayUtc}`;
   for (let i = 0; i < input.length; i++) {
     hash ^= input.charCodeAt(i);
     hash = Math.imul(hash, 16777619);

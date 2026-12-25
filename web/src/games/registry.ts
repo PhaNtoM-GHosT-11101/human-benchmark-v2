@@ -71,7 +71,7 @@ export const DISCIPLINE_META: Record<GameId, DisciplineTheme> = {
     tiltClass: 'hover:rotate-1',
     plainTitle: 'Wordle',
     codename: '100 WORDS',
-    howToPlay: 'Crack 5-letter Indian-English words in 6 tries',
+    howToPlay: 'Crack everyday 5-letter words in 6 tries',
     badgeClass: 'bg-[#0E0D0B] text-[#3DFFAE] border-[#0E0D0B]',
   },
   verbal_memory: {
