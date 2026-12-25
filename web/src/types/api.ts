@@ -344,6 +344,7 @@ export interface AdminSummary {
   bot_page_views: number;
   total_players: number;
   real_players: number;
+  demo_players_in_db: number;
   real_named_players: number;
   real_registered_players: number;
   total_runs: number;

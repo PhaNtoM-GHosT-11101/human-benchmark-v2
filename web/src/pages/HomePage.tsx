@@ -101,7 +101,7 @@ export function HomePage({
             LIVE POOL
           </span>
           <span>
-            <strong className="text-[#FFF6E5]">{community?.summary.total_players ?? 14}</strong> players
+            <strong className="text-[#FFF6E5]">{community?.summary.total_players ?? 0}</strong> players
           </span>
           <span>
             <strong className="text-[#D9FF00]">{community?.summary.total_runs ?? 0}</strong> verified runs

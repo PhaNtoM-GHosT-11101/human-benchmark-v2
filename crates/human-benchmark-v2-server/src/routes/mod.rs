@@ -63,6 +63,7 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/profile", get(profile::get_profile))
         .route("/analytics/visit", post(admin::record_visit))
         .route("/admin/overview", get(admin::admin_overview))
+        .route("/admin/purge-demo", post(admin::admin_purge_demo))
         .layer(middleware::from_fn_with_state(state.clone(), rate_limit_mw));
 
     Router::new()

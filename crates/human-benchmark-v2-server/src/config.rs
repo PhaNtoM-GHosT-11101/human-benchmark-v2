@@ -108,6 +108,7 @@ pub struct AppConfig {
     pub public_base_url: Option<String>,
     pub google_site_verification: Option<String>,
     pub admin_token: Option<String>,
+    pub admin_email: Option<String>,
     pub ads: AdConfig,
 }
 
@@ -134,7 +135,7 @@ impl AppConfig {
         let cors_origin = env::var("CORS_ORIGIN").unwrap_or_else(|_| "*".to_string());
         let seed_demo = env::var("SEED_DEMO")
             .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
-            .unwrap_or(true);
+            .unwrap_or(false);
         let turso_url = opt_env("TURSO_DATABASE_URL");
         let turso_token = opt_env("TURSO_AUTH_TOKEN");
         let google_client_id = opt_env("GOOGLE_CLIENT_ID");
@@ -143,6 +144,17 @@ impl AppConfig {
             .filter(|s| !s.is_empty());
         let google_site_verification = opt_env("GOOGLE_SITE_VERIFICATION");
         let admin_token = opt_env("ADMIN_TOKEN");
+        let admin_email = match env::var("ADMIN_EMAIL") {
+            Ok(raw) => {
+                let t = raw.trim().to_string();
+                if t.is_empty() || t.eq_ignore_ascii_case("off") || t.eq_ignore_ascii_case("none") {
+                    None
+                } else {
+                    Some(t)
+                }
+            }
+            Err(_) => Some("aditya.on.windows10@gmail.com".to_string()),
+        };
 
         Self {
             host,
@@ -157,6 +169,7 @@ impl AppConfig {
             public_base_url,
             google_site_verification,
             admin_token,
+            admin_email,
             ads: AdConfig::from_env(),
         }
     }

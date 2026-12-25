@@ -10,8 +10,8 @@ use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
 use crate::db::{
-    load_admin_overview, record_page_view, remote_insert_page_view_stmt, AdminOverview,
-    NewPageViewParams,
+    load_admin_overview, purge_demo_users, record_page_view, remote_insert_page_view_stmt,
+    AdminOverview, NewPageViewParams,
 };
 use crate::error::AppError;
 use crate::routes::resolve_optional_user;
@@ -184,37 +184,80 @@ pub async fn record_visit(
     Ok(Json(VisitResponse { recorded: true }))
 }
 
-fn require_admin_token(state: &AppState, headers: &HeaderMap) -> Result<(), AppError> {
-    let Some(expected) = state
+fn email_allowed(email: &str, allowed_csv: &str) -> bool {
+    let target = email.trim().to_ascii_lowercase();
+    allowed_csv
+        .split(',')
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .any(|allowed| allowed == target)
+}
+
+async fn require_admin(state: &Arc<AppState>, headers: &HeaderMap) -> Result<(), AppError> {
+    let configured_token = state
         .config
         .admin_token
         .as_deref()
         .map(str::trim)
-        .filter(|s| !s.is_empty())
-    else {
-        return Err(AppError::forbidden(
-            "admin_disabled",
-            "Admin dashboard is disabled until ADMIN_TOKEN is configured on the server.",
-        ));
-    };
-
-    let provided = headers
-        .get("x-admin-token")
-        .and_then(|v| v.to_str().ok())
+        .filter(|s| !s.is_empty());
+    let configured_email = state
+        .config
+        .admin_email
+        .as_deref()
         .map(str::trim)
         .filter(|s| !s.is_empty());
 
-    match provided {
-        Some(tok) if constant_time_eq(tok.as_bytes(), expected.as_bytes()) => Ok(()),
-        _ => Err(AppError::unauthorized("Invalid or missing admin token")),
+    if configured_token.is_none() && configured_email.is_none() {
+        return Err(AppError::forbidden(
+            "admin_disabled",
+            "Admin dashboard is disabled until ADMIN_EMAIL or ADMIN_TOKEN is configured.",
+        ));
     }
+
+    // Path A: fallback constant-time x-admin-token header
+    if let Some(expected) = configured_token
+        && let Some(provided) = headers
+            .get("x-admin-token")
+            .and_then(|v| v.to_str().ok())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        && constant_time_eq(provided.as_bytes(), expected.as_bytes())
+    {
+        return Ok(());
+    }
+
+    // Path B: Google-verified session matching ADMIN_EMAIL
+    let maybe_user = resolve_optional_user(state, headers).await?;
+    if let Some(ref user) = maybe_user
+        && user.has_google
+        && let Some(ref email) = user.email
+    {
+        if let Some(allowed) = configured_email
+            && email_allowed(email, allowed)
+        {
+            return Ok(());
+        }
+        return Err(AppError::forbidden(
+            "admin_forbidden",
+            "This Google account is not authorized for the admin console.",
+        ));
+    }
+
+    Err(AppError::unauthorized(
+        "Sign in with your authorized Google account to access /admin.",
+    ))
 }
 
-pub async fn admin_overview(
-    State(state): State<Arc<AppState>>,
-    headers: HeaderMap,
-    connect_info: Option<axum::extract::Extension<ConnectInfo<SocketAddr>>>,
-) -> Result<(StatusCode, Json<AdminOverview>), AppError> {
+#[derive(Serialize)]
+pub struct PurgeDemoResponse {
+    pub purged_players: usize,
+}
+
+fn check_admin_rate_limit(
+    state: &AppState,
+    headers: &HeaderMap,
+    connect_info: Option<&axum::extract::Extension<ConnectInfo<SocketAddr>>>,
+) -> Result<(), AppError> {
     let ip = headers
         .get("x-forwarded-for")
         .and_then(|v| v.to_str().ok())
@@ -225,8 +268,16 @@ pub async fn admin_overview(
     if !state.check_rate_limit(&format!("adm:{ip}"), 15.0, 2.0) {
         return Err(AppError::too_many_requests());
     }
+    Ok(())
+}
 
-    require_admin_token(&state, &headers)?;
+pub async fn admin_overview(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    connect_info: Option<axum::extract::Extension<ConnectInfo<SocketAddr>>>,
+) -> Result<(StatusCode, Json<AdminOverview>), AppError> {
+    check_admin_rate_limit(&state, &headers, connect_info.as_ref())?;
+    require_admin(&state, &headers).await?;
 
     let active_ws = state.active_ws.load(Ordering::Relaxed);
     let uptime_sec = (Utc::now().timestamp_millis() - state.started_at_ms).max(0) / 1000;
@@ -239,4 +290,20 @@ pub async fn admin_overview(
     .await??;
 
     Ok((StatusCode::OK, Json(overview)))
+}
+
+pub async fn admin_purge_demo(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    connect_info: Option<axum::extract::Extension<ConnectInfo<SocketAddr>>>,
+) -> Result<Json<PurgeDemoResponse>, AppError> {
+    check_admin_rate_limit(&state, &headers, connect_info.as_ref())?;
+    require_admin(&state, &headers).await?;
+
+    let db = state.db.clone();
+    let (purged_players, remote_stmts) =
+        tokio::task::spawn_blocking(move || db.with_writer(purge_demo_users)).await??;
+    state.spawn_remote_sync(remote_stmts);
+
+    Ok(Json(PurgeDemoResponse { purged_players }))
 }

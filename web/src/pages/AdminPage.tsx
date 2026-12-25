@@ -10,12 +10,20 @@ import {
   RefreshCw,
   Search,
   ShieldCheck,
+  Trash2,
   Users,
 } from 'lucide-react';
-import { fetchAdminOverview } from '../lib/api';
-import type { AdminOverview } from '../types/api';
+import { GoogleSignInButton } from '../components/GoogleSignInButton';
+import { fetchAdminOverview, purgeDemoPlayers } from '../lib/api';
+import type { AdminOverview, PublicAdConfig, UserRecord } from '../types/api';
 
 const ADMIN_SESSION_KEY = 'hb2_admin_token';
+
+interface AdminPageProps {
+  user: UserRecord | null;
+  publicConfig: PublicAdConfig | null;
+  onGoogleAuthenticated: (user: UserRecord) => void;
+}
 
 function formatRelative(tsMs: number): string {
   const diffSec = Math.max(0, Math.floor((Date.now() - tsMs) / 1000));
@@ -33,7 +41,7 @@ function formatUptime(sec: number): string {
   return `${h}h ${m}m`;
 }
 
-export function AdminPage() {
+export function AdminPage({ user, publicConfig, onGoogleAuthenticated }: AdminPageProps) {
   const [token, setToken] = useState<string>(() => {
     try {
       return sessionStorage.getItem(ADMIN_SESSION_KEY) || '';
@@ -42,53 +50,67 @@ export function AdminPage() {
     }
   });
   const [tokenInput, setTokenInput] = useState('');
+  const [showTokenFallback, setShowTokenFallback] = useState(false);
   const [data, setData] = useState<AdminOverview | null>(null);
   const [loading, setLoading] = useState(false);
+  const [purging, setPurging] = useState(false);
+  const [purgeMsg, setPurgeMsg] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [autoRefresh, setAutoRefresh] = useState(true);
   const [showDemo, setShowDemo] = useState(false);
   const [playerQuery, setPlayerQuery] = useState('');
   const [activityFilter, setActivityFilter] = useState<'all' | 'visit' | 'run' | 'daily' | 'poll'>('all');
 
-  const loadOverview = useCallback(async (tok: string) => {
-    if (!tok) return;
+  const loadOverview = useCallback(async (tok?: string, silentOnAuthMiss = false) => {
     setLoading(true);
-    setError(null);
+    if (!silentOnAuthMiss) setError(null);
     try {
       const overview = await fetchAdminOverview(tok);
       setData(overview);
-      try {
-        sessionStorage.setItem(ADMIN_SESSION_KEY, tok);
-      } catch {
-        // ignore storage failure
+      setError(null);
+      if (tok) {
+        try {
+          sessionStorage.setItem(ADMIN_SESSION_KEY, tok);
+        } catch {
+          // ignore storage failure
+        }
       }
     } catch (err) {
       const e = err as Error & { status?: number };
-      setError(e.message || 'Unable to unlock admin console');
+      if (!silentOnAuthMiss) {
+        setError(e.message || 'Unable to unlock admin console');
+      } else if (e.status === 403 && user?.has_google) {
+        setError(e.message);
+      }
       if (e.status === 401 || e.status === 403) {
         setData(null);
-        setToken('');
-        try {
-          sessionStorage.removeItem(ADMIN_SESSION_KEY);
-        } catch {
-          // ignore
+        if (tok) {
+          setToken('');
+          try {
+            sessionStorage.removeItem(ADMIN_SESSION_KEY);
+          } catch {
+            // ignore
+          }
         }
       }
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user?.has_google]);
 
+  // Auto-unlock when already signed in with authorized Google account or stored token
   useEffect(() => {
     if (token) {
-      void loadOverview(token);
+      void loadOverview(token, false);
+    } else if (user?.has_google) {
+      void loadOverview(undefined, true);
     }
-  }, [token, loadOverview]);
+  }, [token, user?.id, user?.has_google, loadOverview]);
 
   useEffect(() => {
-    if (!token || !autoRefresh || !data) return;
+    if (!autoRefresh || !data) return;
     const timer = window.setInterval(() => {
-      void loadOverview(token);
+      void loadOverview(token || undefined, true);
     }, 15_000);
     return () => window.clearInterval(timer);
   }, [token, autoRefresh, data, loadOverview]);
@@ -109,6 +131,25 @@ export function AdminPage() {
       sessionStorage.removeItem(ADMIN_SESSION_KEY);
     } catch {
       // ignore
+    }
+  };
+
+  const handlePurgeDemo = async () => {
+    if (!data || data.summary.demo_players_in_db === 0) return;
+    const ok = window.confirm(
+      `Permanently delete ${data.summary.demo_players_in_db} seeded demo accounts and their runs from SQLite and Turso? Real players will not be touched.`
+    );
+    if (!ok) return;
+    setPurging(true);
+    setPurgeMsg(null);
+    try {
+      const res = await purgeDemoPlayers(token || undefined);
+      setPurgeMsg(`Removed ${res.purged_players} demo accounts.`);
+      await loadOverview(token || undefined, true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed removing demo accounts');
+    } finally {
+      setPurging(false);
     }
   };
 
@@ -156,44 +197,72 @@ export function AdminPage() {
                 Admin Telemetry Console
               </h1>
               <p className="text-xs text-[#0E0D0B]/70">
-                Protected by server-side <code className="font-bold">ADMIN_TOKEN</code>.
+                Sign in with your authorized Google account.
               </p>
             </div>
           </div>
 
-          <form onSubmit={handleUnlock} className="space-y-3">
-            <div>
-              <label className="block text-xs font-mono-tabular font-bold uppercase tracking-wider mb-1">
-                Admin Access Token
-              </label>
-              <input
-                type="password"
-                required
-                autoFocus
-                value={tokenInput}
-                onChange={(e) => setTokenInput(e.target.value)}
-                placeholder="Paste your ADMIN_TOKEN"
-                className="w-full px-3.5 py-2.5 rounded-xl bg-white border-2 border-[#0E0D0B] text-base sm:text-sm font-mono-tabular text-[#0E0D0B] focus:outline-none focus:ring-2 focus:ring-[#2E5BFF]"
+          {publicConfig?.google_client_id ? (
+            <div className="space-y-2.5">
+              <GoogleSignInButton
+                clientId={publicConfig.google_client_id}
+                onAuthenticated={(u) => {
+                  onGoogleAuthenticated(u);
+                  setError(null);
+                  void loadOverview(undefined, false);
+                }}
+                onError={(msg) => setError(msg)}
               />
+              {user?.has_google && user.email && (
+                <p className="text-[11px] font-mono-tabular text-center text-[#0E0D0B]/65">
+                  Currently signed in as <strong>{user.email}</strong>
+                </p>
+              )}
             </div>
+          ) : (
+            <p className="text-xs font-mono-tabular text-[#0E0D0B]/70">
+              Google Sign-In is not configured on this server; use the fallback token below.
+            </p>
+          )}
 
-            {error && (
-              <div className="px-3.5 py-2.5 rounded-xl bg-[#FF4D2E] border-2 border-[#0E0D0B] text-xs font-bold text-[#FFF6E5]">
-                {error}
-              </div>
-            )}
+          {error && (
+            <div className="px-3.5 py-2.5 rounded-xl bg-[#FF4D2E] border-2 border-[#0E0D0B] text-xs font-bold text-[#FFF6E5]">
+              {error}
+            </div>
+          )}
 
+          <div className="pt-2 border-t border-[#0E0D0B]/15 space-y-3">
             <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-3 btn-primary text-xs cursor-pointer disabled:opacity-50"
+              type="button"
+              onClick={() => setShowTokenFallback((v) => !v)}
+              className="text-[11px] font-mono-tabular font-bold underline text-[#2E5BFF] cursor-pointer"
             >
-              {loading ? 'Verifying...' : 'Unlock Dashboard →'}
+              {showTokenFallback ? 'Hide fallback ADMIN_TOKEN' : 'Have an ADMIN_TOKEN? Use token instead'}
             </button>
-          </form>
+
+            {showTokenFallback && (
+              <form onSubmit={handleUnlock} className="space-y-2.5">
+                <input
+                  type="password"
+                  required
+                  value={tokenInput}
+                  onChange={(e) => setTokenInput(e.target.value)}
+                  placeholder="Paste ADMIN_TOKEN"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white border-2 border-[#0E0D0B] text-base sm:text-sm font-mono-tabular text-[#0E0D0B] focus:outline-none focus:ring-2 focus:ring-[#2E5BFF]"
+                />
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="w-full py-2.5 btn-primary text-xs cursor-pointer disabled:opacity-50"
+                >
+                  {loading ? 'Verifying...' : 'Unlock with Token →'}
+                </button>
+              </form>
+            )}
+          </div>
 
           <p className="text-[11px] font-mono-tabular text-[#0E0D0B]/60 leading-relaxed">
-            Stored only in this tab&apos;s sessionStorage and cleared when you lock or close the tab. Not indexed by search engines.
+            Access is verified server-side against Google&apos;s signed ID token. Not indexed by search engines.
           </p>
         </div>
       </div>
@@ -215,7 +284,8 @@ export function AdminPage() {
               Admin Telemetry Console
             </h1>
             <p className="text-xs font-mono-tabular text-[#0E0D0B]/70 mt-0.5">
-              Updated {formatRelative(data.generated_at_ms)} · Uptime {formatUptime(summary.uptime_sec)} ·{' '}
+              {user?.email ? `${user.email} · ` : ''}Updated {formatRelative(data.generated_at_ms)} · Uptime{' '}
+              {formatUptime(summary.uptime_sec)} ·{' '}
               <span className="font-extrabold text-[#2E5BFF]">{summary.active_ws} live WS</span>
             </p>
           </div>
@@ -233,21 +303,47 @@ export function AdminPage() {
           </button>
           <button
             type="button"
-            onClick={() => void loadOverview(token)}
+            onClick={() => void loadOverview(token || undefined, false)}
             disabled={loading}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-[#D9FF00] border-2 border-[#0E0D0B] font-mono-tabular text-[11px] font-extrabold text-[#0E0D0B] cursor-pointer transition disabled:opacity-50"
           >
             <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} /> REFRESH
           </button>
-          <button
-            type="button"
-            onClick={handleLock}
-            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0E0D0B] text-[#FFF6E5] hover:bg-[#FF4D2E] border-2 border-[#0E0D0B] font-mono-tabular text-[11px] font-extrabold cursor-pointer transition"
-          >
-            <LogOut className="w-3.5 h-3.5" /> LOCK
-          </button>
+          {token && (
+            <button
+              type="button"
+              onClick={handleLock}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#0E0D0B] text-[#FFF6E5] hover:bg-[#FF4D2E] border-2 border-[#0E0D0B] font-mono-tabular text-[11px] font-extrabold cursor-pointer transition"
+            >
+              <LogOut className="w-3.5 h-3.5" /> LOCK
+            </button>
+          )}
         </div>
       </div>
+
+      {/* Legacy Demo Cleanup Banner */}
+      {summary.demo_players_in_db > 0 && (
+        <div className="rounded-2xl border-2 border-[#FF73E6] bg-[#FF73E6]/15 px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs font-mono-tabular text-[#FFF6E5]">
+          <div>
+            <strong>{summary.demo_players_in_db} old seeded demo accounts</strong> are hidden from all public leaderboards &amp; stats, and still exist in your database.
+          </div>
+          <button
+            type="button"
+            disabled={purging}
+            onClick={() => void handlePurgeDemo()}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#FF4D2E] hover:bg-[#FF4D2E]/85 text-[#FFF6E5] border-2 border-[#0E0D0B] font-extrabold cursor-pointer disabled:opacity-50"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            {purging ? 'Removing...' : `Delete ${summary.demo_players_in_db} Demo Accounts`}
+          </button>
+        </div>
+      )}
+
+      {purgeMsg && (
+        <div className="rounded-2xl border-2 border-[#3DFFAE] bg-[#3DFFAE]/15 px-4 py-2.5 text-xs font-mono-tabular font-bold text-[#3DFFAE]">
+          {purgeMsg}
+        </div>
+      )}
 
       {/* Ephemeral DB Notice */}
       {!summary.turso_enabled && (
@@ -295,7 +391,7 @@ export function AdminPage() {
             {summary.real_players}
           </div>
           <div className="text-[11px] font-mono-tabular text-[#FFF6E5]/65">
-            {summary.real_named_players} named · {summary.real_registered_players} accts · {summary.total_players} total
+            {summary.real_named_players} named · {summary.real_registered_players} accts
           </div>
         </div>
 
@@ -307,7 +403,7 @@ export function AdminPage() {
             {summary.real_runs}
           </div>
           <div className="text-[11px] font-mono-tabular text-[#FFF6E5]/65">
-            {summary.real_daily_entries} real dailies · {summary.total_runs} incl. demo
+            {summary.real_daily_entries} real dailies · {summary.storage_mode}
           </div>
         </div>
       </div>
@@ -445,17 +541,19 @@ export function AdminPage() {
               />
             </div>
 
-            <button
-              type="button"
-              onClick={() => setShowDemo((v) => !v)}
-              className={`px-3 py-1.5 rounded-xl border font-mono-tabular text-[11px] font-extrabold cursor-pointer transition ${
-                showDemo
-                  ? 'bg-[#FF73E6] text-[#0E0D0B] border-[#0E0D0B]'
-                  : 'bg-[#0E0D0B] text-[#FFF6E5]/80 border-[#FFF6E5]/20 hover:border-[#D9FF00]'
-              }`}
-            >
-              {showDemo ? 'Showing Demo + Real' : 'Real Only (Hide 14 Demo)'}
-            </button>
+            {summary.demo_players_in_db > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowDemo((v) => !v)}
+                className={`px-3 py-1.5 rounded-xl border font-mono-tabular text-[11px] font-extrabold cursor-pointer transition ${
+                  showDemo
+                    ? 'bg-[#FF73E6] text-[#0E0D0B] border-[#0E0D0B]'
+                    : 'bg-[#0E0D0B] text-[#FFF6E5]/80 border-[#FFF6E5]/20 hover:border-[#D9FF00]'
+                }`}
+              >
+                {showDemo ? 'Showing Demo + Real' : `Real Only (Hide ${summary.demo_players_in_db} Demo)`}
+              </button>
+            )}
           </div>
         </div>
 

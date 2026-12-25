@@ -357,7 +357,11 @@ fn run_migrations(conn: &Connection) -> Result<(), rusqlite::Error> {
 }
 
 pub fn load_all_run_values(conn: &Connection) -> Result<Vec<(GameId, f64)>, AppError> {
-    let mut stmt = conn.prepare("SELECT game_id, raw_value FROM game_runs")?;
+    let sql = format!(
+        "SELECT r.game_id, r.raw_value FROM game_runs r JOIN users u ON u.id = r.user_id WHERE {}",
+        demo_users_not_in_sql("u.username")
+    );
+    let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map([], |r| {
         let slug: String = r.get(0)?;
         let val: f64 = r.get(1)?;
@@ -903,14 +907,16 @@ pub fn load_daily_leaderboard(
     day_utc: &str,
     limit: i64,
 ) -> Result<Vec<DailyLeaderboardEntry>, AppError> {
-    let mut stmt = conn.prepare(
+    let sql = format!(
         "SELECT u.display_name, u.username, u.age, u.avatar_hue, d.total_score, d.rank_grade, d.emoji_grid, d.duration_ms
          FROM daily_attempts d
          JOIN users u ON u.id = d.user_id
-         WHERE d.day_utc = ?1
+         WHERE d.day_utc = ?1 AND {}
          ORDER BY d.total_score DESC, d.duration_ms ASC
          LIMIT ?2",
-    )?;
+        demo_users_not_in_sql("u.username")
+    );
+    let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params![day_utc, limit], |r| {
         Ok((
             r.get::<_, String>(0)?,
@@ -957,9 +963,10 @@ pub fn load_game_leaderboard(
         "SELECT u.display_name, u.username, u.age, u.avatar_hue, b.best_normalized_score, b.best_raw_value, b.run_count
          FROM user_best_scores b
          JOIN users u ON u.id = b.user_id
-         WHERE b.game_id = ?1
+         WHERE b.game_id = ?1 AND {}
          ORDER BY b.best_raw_value {order}, b.updated_at ASC
-         LIMIT ?2"
+         LIMIT ?2",
+        demo_users_not_in_sql("u.username")
     );
     let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map(params![spec.slug, limit], |r| {
@@ -996,11 +1003,14 @@ pub fn load_overall_leaderboard(
     conn: &Connection,
     limit: usize,
 ) -> Result<Vec<GlobalLeaderboardEntry>, AppError> {
-    let mut stmt = conn.prepare(
+    let sql = format!(
         "SELECT u.id, u.display_name, u.username, u.age, u.avatar_hue, b.game_id, b.best_normalized_score, b.run_count
          FROM user_best_scores b
-         JOIN users u ON u.id = b.user_id",
-    )?;
+         JOIN users u ON u.id = b.user_id
+         WHERE {}",
+        demo_users_not_in_sql("u.username")
+    );
+    let mut stmt = conn.prepare(&sql)?;
     let rows = stmt.query_map([], |r| {
         Ok((
             r.get::<_, String>(0)?,
@@ -1218,12 +1228,14 @@ pub fn load_user_game_history(
 }
 
 pub fn load_game_age_stats(conn: &Connection, game_id: GameId) -> Result<Vec<GameAgeStat>, AppError> {
-    let mut stmt = conn.prepare(
+    let sql = format!(
         "SELECT u.age, r.raw_value, r.normalized_score
          FROM game_runs r
          JOIN users u ON u.id = r.user_id
-         WHERE r.game_id = ?1 AND u.age IS NOT NULL",
-    )?;
+         WHERE r.game_id = ?1 AND u.age IS NOT NULL AND {}",
+        demo_users_not_in_sql("u.username")
+    );
+    let mut stmt = conn.prepare(&sql)?;
     let mut buckets: HashMap<&'static str, (i64, f64, f64)> = HashMap::new();
     let rows = stmt.query_map(params![game_id.as_str()], |r| {
         Ok((r.get::<_, Option<i64>>(0)?, r.get::<_, f64>(1)?, r.get::<_, f64>(2)?))
@@ -1259,14 +1271,25 @@ pub fn load_community_snapshot(
     conn: &Connection,
     user_id: Option<&str>,
 ) -> Result<CommunitySnapshot, AppError> {
+    let not_demo = demo_users_not_in_sql("username");
+    let not_demo_u = demo_users_not_in_sql("u.username");
     let total_players: i64 = conn.query_row(
-        "SELECT COUNT(*) FROM users WHERE is_guest = 0 OR age IS NOT NULL OR EXISTS (SELECT 1 FROM game_runs g WHERE g.user_id = users.id)",
+        &format!(
+            "SELECT COUNT(*) FROM users WHERE ({not_demo}) AND (is_guest = 0 OR age IS NOT NULL OR EXISTS (SELECT 1 FROM game_runs g WHERE g.user_id = users.id))"
+        ),
         [],
         |r| r.get(0),
     )?;
-    let total_runs: i64 = conn.query_row("SELECT COUNT(*) FROM game_runs", [], |r| r.get(0))?;
-    let total_daily_entries: i64 =
-        conn.query_row("SELECT COUNT(*) FROM daily_attempts", [], |r| r.get(0))?;
+    let total_runs: i64 = conn.query_row(
+        &format!("SELECT COUNT(*) FROM game_runs r JOIN users u ON u.id = r.user_id WHERE {not_demo_u}"),
+        [],
+        |r| r.get(0),
+    )?;
+    let total_daily_entries: i64 = conn.query_row(
+        &format!("SELECT COUNT(*) FROM daily_attempts d JOIN users u ON u.id = d.user_id WHERE {not_demo_u}"),
+        [],
+        |r| r.get(0),
+    )?;
 
     let leaderboard = load_overall_leaderboard(conn, 100)?;
     let avg_neuro_index = if leaderboard.is_empty() {
@@ -1276,11 +1299,12 @@ pub fn load_community_snapshot(
         (sum / leaderboard.len() as f64).round()
     };
 
-    // Poll breakdown
+    // Poll breakdown (real players only)
     let mut vote_counts: HashMap<String, i64> = HashMap::new();
-    let mut stmt = conn.prepare(
-        "SELECT option_id, COUNT(*) FROM poll_votes WHERE poll_id = ?1 GROUP BY option_id",
-    )?;
+    let poll_sql = format!(
+        "SELECT p.option_id, COUNT(*) FROM poll_votes p JOIN users u ON u.id = p.user_id WHERE p.poll_id = ?1 AND {not_demo_u} GROUP BY p.option_id"
+    );
+    let mut stmt = conn.prepare(&poll_sql)?;
     let vrows = stmt.query_map(params![POLL_ID_MAIN], |r| {
         Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?))
     })?;
@@ -1338,7 +1362,8 @@ pub fn load_community_snapshot(
         rx_cnt: i64,
     }
     let mut br_map: HashMap<&'static str, BrAcc> = HashMap::new();
-    let mut p_stmt = conn.prepare("SELECT age FROM users WHERE age IS NOT NULL")?;
+    let age_sql = format!("SELECT age FROM users WHERE age IS NOT NULL AND {not_demo}");
+    let mut p_stmt = conn.prepare(&age_sql)?;
     let ages = p_stmt.query_map([], |r| r.get::<_, i64>(0))?;
     for a in ages.flatten() {
         let br = age_bracket(Some(a));
@@ -1355,12 +1380,13 @@ pub fn load_community_snapshot(
     }
     drop(p_stmt);
 
-    let mut r_stmt = conn.prepare(
+    let r_sql = format!(
         "SELECT u.age, r.game_id, r.raw_value, r.normalized_score
          FROM game_runs r
          JOIN users u ON u.id = r.user_id
-         WHERE u.age IS NOT NULL",
-    )?;
+         WHERE u.age IS NOT NULL AND {not_demo_u}"
+    );
+    let mut r_stmt = conn.prepare(&r_sql)?;
     let r_rows = r_stmt.query_map([], |r| {
         Ok((
             r.get::<_, i64>(0)?,
@@ -1419,14 +1445,16 @@ pub fn load_community_snapshot(
         })
         .collect();
 
-    // Latest runs feed across community
-    let mut feed_stmt = conn.prepare(
+    // Latest runs feed across real community players
+    let feed_sql = format!(
         "SELECT r.id, u.display_name, u.age, u.avatar_hue, r.game_id, r.raw_value, r.normalized_score, r.percentile, r.created_at
          FROM game_runs r
          JOIN users u ON u.id = r.user_id
+         WHERE {not_demo_u}
          ORDER BY r.created_at DESC
-         LIMIT 12",
-    )?;
+         LIMIT 12"
+    );
+    let mut feed_stmt = conn.prepare(&feed_sql)?;
     let feed_rows = feed_stmt.query_map([], |r| {
         Ok((
             r.get::<_, String>(0)?,
@@ -2060,6 +2088,7 @@ pub struct AdminSummary {
     pub bot_page_views: i64,
     pub total_players: i64,
     pub real_players: i64,
+    pub demo_players_in_db: i64,
     pub real_named_players: i64,
     pub real_registered_players: i64,
     pub total_runs: i64,
@@ -2213,6 +2242,78 @@ pub fn remote_insert_page_view_stmt(conn: &Connection, id: &str) -> Result<Vec<R
             HranaArg::int(r.7),
         ],
     )])
+}
+
+fn demo_users_not_in_sql(col: &str) -> String {
+    let list = crate::seed::DEMO_USERNAMES
+        .iter()
+        .map(|u| format!("'{u}'"))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("lower(COALESCE({col}, '')) NOT IN ({list})")
+}
+
+fn demo_users_in_sql(col: &str) -> String {
+    let list = crate::seed::DEMO_USERNAMES
+        .iter()
+        .map(|u| format!("'{u}'"))
+        .collect::<Vec<_>>()
+        .join(",");
+    format!("lower(COALESCE({col}, '')) IN ({list})")
+}
+
+pub fn purge_demo_users(conn: &mut Connection) -> Result<(usize, Vec<RemoteStmt>), AppError> {
+    let sql = format!(
+        "SELECT id FROM users WHERE {} AND email IS NULL AND google_sub IS NULL AND password_hash IS NULL",
+        demo_users_in_sql("username")
+    );
+    let mut stmt = conn.prepare(&sql)?;
+    let ids: Vec<String> = stmt
+        .query_map([], |r| r.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    drop(stmt);
+
+    if ids.is_empty() {
+        return Ok((0, Vec::new()));
+    }
+
+    let tx = conn.transaction()?;
+    let mut remote_stmts = Vec::new();
+    for id in &ids {
+        tx.execute("DELETE FROM poll_votes WHERE user_id = ?1", params![id])?;
+        tx.execute("DELETE FROM daily_attempts WHERE user_id = ?1", params![id])?;
+        tx.execute("DELETE FROM user_best_scores WHERE user_id = ?1", params![id])?;
+        tx.execute("DELETE FROM game_runs WHERE user_id = ?1", params![id])?;
+        tx.execute("DELETE FROM sessions WHERE user_id = ?1", params![id])?;
+        tx.execute("DELETE FROM users WHERE id = ?1", params![id])?;
+
+        remote_stmts.push(RemoteStmt::new(
+            "DELETE FROM poll_votes WHERE user_id = ?1",
+            vec![HranaArg::text(id)],
+        ));
+        remote_stmts.push(RemoteStmt::new(
+            "DELETE FROM daily_attempts WHERE user_id = ?1",
+            vec![HranaArg::text(id)],
+        ));
+        remote_stmts.push(RemoteStmt::new(
+            "DELETE FROM user_best_scores WHERE user_id = ?1",
+            vec![HranaArg::text(id)],
+        ));
+        remote_stmts.push(RemoteStmt::new(
+            "DELETE FROM game_runs WHERE user_id = ?1",
+            vec![HranaArg::text(id)],
+        ));
+        remote_stmts.push(RemoteStmt::new(
+            "DELETE FROM sessions WHERE user_id = ?1",
+            vec![HranaArg::text(id)],
+        ));
+        remote_stmts.push(RemoteStmt::new(
+            "DELETE FROM users WHERE id = ?1",
+            vec![HranaArg::text(id)],
+        ));
+    }
+    tx.commit()?;
+    Ok((ids.len(), remote_stmts))
 }
 
 fn is_demo_username(username: Option<&str>) -> bool {
@@ -2696,6 +2797,7 @@ pub fn load_admin_overview(
             bot_page_views,
             total_players,
             real_players,
+            demo_players_in_db: demo_ids.len() as i64,
             real_named_players,
             real_registered_players,
             total_runs,

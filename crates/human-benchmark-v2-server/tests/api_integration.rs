@@ -26,6 +26,7 @@ async fn test_app() -> (axum::Router, String) {
         public_base_url: None,
         google_site_verification: None,
         admin_token: None,
+        admin_email: None,
         ads: AdConfig::default(),
     };
     let state = AppState::build(cfg).await.expect("in-memory state");
@@ -287,6 +288,7 @@ async fn seeded_community_provides_initial_baseline() {
         public_base_url: None,
         google_site_verification: None,
         admin_token: None,
+        admin_email: None,
         ads: AdConfig::default(),
     };
     let state = AppState::build(cfg).await.expect("seeded in-memory state");
@@ -294,16 +296,16 @@ async fn seeded_community_provides_initial_baseline() {
 
     let (status, comm) = json_request(&app, Method::GET, "/api/community", None, None).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(comm["summary"]["total_players"].as_i64().unwrap() >= 10);
-    assert!(comm["summary"]["total_runs"].as_i64().unwrap() >= 100);
-    assert!(comm["poll"]["total_votes"].as_i64().unwrap() >= 10);
-    assert!(!comm["recent_runs"].as_array().unwrap().is_empty());
+    // Demo rows are intentionally excluded from public community & leaderboard views
+    assert_eq!(comm["summary"]["total_players"], 0);
+    assert_eq!(comm["summary"]["total_runs"], 0);
+    assert_eq!(comm["poll"]["total_votes"], 0);
+    assert!(comm["recent_runs"].as_array().unwrap().is_empty());
 
     let (status, lb) =
         json_request(&app, Method::GET, "/api/leaderboard?game=overall", None, None).await;
     assert_eq!(status, StatusCode::OK);
-    assert!(!lb.as_array().unwrap().is_empty());
-    assert!(lb[0]["age"].as_i64().is_some());
+    assert!(lb.as_array().unwrap().is_empty());
 
     let (status, pub_cfg) =
         json_request(&app, Method::GET, "/api/config/public", None, None).await;
@@ -334,6 +336,7 @@ async fn ads_txt_and_public_config_reflect_env_overrides() {
         public_base_url: Some("https://humanbenchmarkv2.example.com".to_string()),
         google_site_verification: Some("verify-token-demo".to_string()),
         admin_token: None,
+        admin_email: None,
         ads,
     };
     let app = build_router(AppState::build(cfg).await.expect("ads state"));
@@ -423,9 +426,62 @@ async fn admin_console_security_and_visit_tracking() {
         public_base_url: Some("https://human-benchmark-v2.onrender.com".to_string()),
         google_site_verification: None,
         admin_token: Some("super-secret-admin-token".to_string()),
+        admin_email: Some("aditya.on.windows10@gmail.com".to_string()),
         ads: AdConfig::default(),
     };
-    let app = build_router(AppState::build(cfg).await.expect("admin state"));
+    let state = AppState::build(cfg).await.expect("admin state");
+    // Seed a Google-verified admin session and a non-admin Google session directly
+    let (admin_google_tok, other_google_tok) = state
+        .db
+        .with_writer(|conn| {
+            let (u1, _) = human_benchmark_v2_server::db::login_or_register_google_user(
+                conn,
+                "gsub_admin_1",
+                "aditya.on.windows10@gmail.com",
+                Some("Aditya Admin"),
+                None,
+                None,
+            )?;
+            let (raw1, hash1) = human_benchmark_v2_server::auth::generate_token();
+            human_benchmark_v2_server::db::create_session(conn, &u1.id, &hash1)?;
+
+            let (u2, _) = human_benchmark_v2_server::db::login_or_register_google_user(
+                conn,
+                "gsub_other_2",
+                "random@gmail.com",
+                Some("Random"),
+                None,
+                None,
+            )?;
+            let (raw2, hash2) = human_benchmark_v2_server::auth::generate_token();
+            human_benchmark_v2_server::db::create_session(conn, &u2.id, &hash2)?;
+            Ok((raw1, raw2))
+        })
+        .unwrap();
+    let app = build_router(state);
+
+    // Non-admin Google user -> 403
+    let (status, _) = json_request(
+        &app,
+        Method::GET,
+        "/api/admin/overview",
+        Some(&other_google_tok),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // Authorized Google user -> 200 (no x-admin-token needed!)
+    let (status, g_body) = json_request(
+        &app,
+        Method::GET,
+        "/api/admin/overview",
+        Some(&admin_google_tok),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(g_body["summary"]["demo_players_in_db"], 14);
 
     // Missing/wrong token -> 401
     let (status, _) = json_request(&app, Method::GET, "/api/admin/overview", None, None).await;
@@ -512,12 +568,37 @@ async fn admin_console_security_and_visit_tracking() {
     assert_eq!(body["summary"]["unique_visitors"], 1);
     assert_eq!(body["summary"]["total_page_views"], 2);
     assert_eq!(body["summary"]["bot_page_views"], 1);
-    assert_eq!(body["summary"]["real_players"], 1);
-    assert_eq!(body["summary"]["real_named_players"], 1);
-    assert!(body["summary"]["total_players"].as_i64().unwrap() >= 15);
+    assert_eq!(body["summary"]["real_players"], 3); // Aditya Admin + Random + Riya
+    assert_eq!(body["summary"]["real_named_players"], 3);
+    assert_eq!(body["summary"]["demo_players_in_db"], 14);
+    assert!(body["summary"]["total_players"].as_i64().unwrap() >= 17);
     assert_eq!(body["daily_traffic"].as_array().unwrap().len(), 14);
     assert!(!body["game_stats"].as_array().unwrap().is_empty());
     assert!(!body["recent_activity"].as_array().unwrap().is_empty());
+
+    // Purge demo players -> removes exactly the 14 seeded accounts and leaves all 3 real users untouched
+    let (status, purge) = json_request(
+        &app,
+        Method::POST,
+        "/api/admin/purge-demo",
+        Some(&admin_google_tok),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(purge["purged_players"], 14);
+
+    let (status, after) = json_request(
+        &app,
+        Method::GET,
+        "/api/admin/overview",
+        Some(&admin_google_tok),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(after["summary"]["demo_players_in_db"], 0);
+    assert_eq!(after["summary"]["real_players"], 3);
 
     // /admin HTML must be noindex, nofollow
     let req = Request::builder().method(Method::GET).uri("/admin").body(Body::empty()).unwrap();

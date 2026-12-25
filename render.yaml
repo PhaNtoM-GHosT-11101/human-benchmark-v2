@@ -17,7 +17,7 @@ services:
       - key: APP_SECRET
         generateValue: true
       - key: SEED_DEMO
-        value: "1"
+        value: "0"
       - key: ADS_ENABLED
         value: "1"
       - key: TURSO_DATABASE_URL
@@ -26,5 +26,7 @@ services:
         sync: false
       - key: GOOGLE_CLIENT_ID
         sync: false
+      - key: ADMIN_EMAIL
+        value: aditya.on.windows10@gmail.com
       - key: ADMIN_TOKEN
         sync: false

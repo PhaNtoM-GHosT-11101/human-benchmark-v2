@@ -250,10 +250,15 @@ export function recordPageView(path: string): void {
   }).catch(() => {});
 }
 
-export async function fetchAdminOverview(adminToken: string): Promise<AdminOverview> {
+export async function fetchAdminOverview(adminToken?: string): Promise<AdminOverview> {
+  const headers: Record<string, string> = {};
+  const bearer = getStoredToken();
+  if (bearer) headers.Authorization = `Bearer ${bearer}`;
+  if (adminToken && adminToken.trim()) headers['x-admin-token'] = adminToken.trim();
+
   const res = await fetch('/api/admin/overview', {
     method: 'GET',
-    headers: { 'x-admin-token': adminToken },
+    headers,
     cache: 'no-store',
   });
   const text = await res.text();
@@ -265,4 +270,23 @@ export async function fetchAdminOverview(adminToken: string): Promise<AdminOverv
     throw err;
   }
   return data as AdminOverview;
+}
+
+export async function purgeDemoPlayers(adminToken?: string): Promise<{ purged_players: number }> {
+  const headers: Record<string, string> = {};
+  const bearer = getStoredToken();
+  if (bearer) headers.Authorization = `Bearer ${bearer}`;
+  if (adminToken && adminToken.trim()) headers['x-admin-token'] = adminToken.trim();
+
+  const res = await fetch('/api/admin/purge-demo', {
+    method: 'POST',
+    headers,
+  });
+  const text = await res.text();
+  const data = text ? JSON.parse(text) : null;
+  if (!res.ok) {
+    const msg = data?.error?.message ?? `Request failed (${res.status})`;
+    throw new Error(msg);
+  }
+  return data as { purged_players: number };
 }

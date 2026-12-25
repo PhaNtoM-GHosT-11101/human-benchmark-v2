@@ -269,7 +269,14 @@ export function App() {
             Initializing...
           </div>
         ) : pathname === '/admin' ? (
-          <AdminPage />
+          <AdminPage
+            user={user}
+            publicConfig={publicConfig}
+            onGoogleAuthenticated={(u) => {
+              setUser(u);
+              void refreshAfterRun();
+            }}
+          />
         ) : pathname === '/daily' ? (
           <DailyPage
             requestedDay={requestedDay}

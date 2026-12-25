@@ -88,8 +88,10 @@ SPONSOR_URL=https://sponsor.example.com
 
 Visit `https://your-domain/admin` to inspect unique visitors, page views, bot vs human traffic, traffic sources, 14-day activity charts, game popularity, real vs seeded demo players, and a live activity timeline.
 
-Set a strong random secret in Render environment variables:
+Sign in with **Google** using the verified email configured in `ADMIN_EMAIL` (default: `aditya.on.windows10@gmail.com`; supports comma-separated emails, or set to `off` to disable). Optionally set `ADMIN_TOKEN` as a CLI/fallback secret:
 ```env
-ADMIN_TOKEN=replace-with-a-long-random-secret
+ADMIN_EMAIL=aditya.on.windows10@gmail.com
+ADMIN_TOKEN=optional-fallback-random-secret
+SEED_DEMO=0
 ```
-When `ADMIN_TOKEN` is unset, `/api/admin/overview` stays fail-closed (`403 admin_disabled`). The `/admin` route is disallowed in `/robots.txt`, marked `noindex, nofollow`, and excluded from `/sitemap.xml`.
+The `/admin` route is disallowed in `/robots.txt`, marked `noindex, nofollow`, and excluded from `/sitemap.xml`. All public leaderboards, histograms, and community pools exclude legacy seeded demo accounts automatically, and `/admin` includes a one-click button to delete any remaining seeded demo accounts from SQLite and Turso.
