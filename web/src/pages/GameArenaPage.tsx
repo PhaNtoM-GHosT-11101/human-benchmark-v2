@@ -12,6 +12,7 @@ import { SequenceMemoryGame } from '../games/SequenceMemoryGame';
 import { TypingSpeedGame } from '../games/TypingSpeedGame';
 import { VerbalMemoryGame } from '../games/VerbalMemoryGame';
 import { VisualMemoryGame } from '../games/VisualMemoryGame';
+import { WordleGame } from '../games/WordleGame';
 import { DISCIPLINE_META, displayTitle } from '../games/registry';
 import { fetchDistribution, startChallenge, submitRun } from '../lib/api';
 import { soundEngine } from '../lib/audio';
@@ -127,6 +128,8 @@ export function GameArenaPage({
         return <VerbalMemoryGame key={runKey} onBeginRun={handleBeginRun} onComplete={handleComplete} />;
       case 'typing_speed':
         return <TypingSpeedGame key={runKey} onBeginRun={handleBeginRun} onComplete={handleComplete} />;
+      case 'wordle':
+        return <WordleGame key={runKey} onBeginRun={handleBeginRun} onComplete={handleComplete} />;
       case 'percept_count':
         return <PerceptCountGame key={runKey} onBeginRun={handleBeginRun} onComplete={handleComplete} />;
       case 'percept_track':

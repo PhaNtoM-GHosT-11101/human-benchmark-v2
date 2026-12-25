@@ -37,6 +37,23 @@ export function CardArtwork({ id, inkText }: { id: GameId; inkText: boolean }) {
           <rect x="38" y="58" width="46" height="22" rx="5" fill="#2E5BFF" stroke="#0E0D0B" strokeWidth="3" />
         </svg>
       );
+    case 'wordle':
+      return (
+        <svg viewBox="0 0 96 96" className="w-24 h-24">
+          <rect x="11" y="22" width="22" height="22" rx="5" fill="#3DFFAE" stroke="#0E0D0B" strokeWidth="3" />
+          <text x="22" y="39" textAnchor="middle" fontWeight="800" fontSize="14" fill="#0E0D0B" fontFamily="monospace">W</text>
+          <rect x="37" y="22" width="22" height="22" rx="5" fill="#FFB800" stroke="#0E0D0B" strokeWidth="3" />
+          <text x="48" y="39" textAnchor="middle" fontWeight="800" fontSize="14" fill="#0E0D0B" fontFamily="monospace">O</text>
+          <rect x="63" y="22" width="22" height="22" rx="5" fill="#2B2721" stroke="#0E0D0B" strokeWidth="3" />
+          <text x="74" y="39" textAnchor="middle" fontWeight="800" fontSize="14" fill="#FFF6E5" fontFamily="monospace">R</text>
+          <rect x="11" y="50" width="22" height="22" rx="5" fill="#3DFFAE" stroke="#0E0D0B" strokeWidth="3" />
+          <text x="22" y="67" textAnchor="middle" fontWeight="800" fontSize="14" fill="#0E0D0B" fontFamily="monospace">D</text>
+          <rect x="37" y="50" width="22" height="22" rx="5" fill="#3DFFAE" stroke="#0E0D0B" strokeWidth="3" />
+          <text x="48" y="67" textAnchor="middle" fontWeight="800" fontSize="14" fill="#0E0D0B" fontFamily="monospace">L</text>
+          <rect x="63" y="50" width="22" height="22" rx="5" fill="#3DFFAE" stroke="#0E0D0B" strokeWidth="3" />
+          <text x="74" y="67" textAnchor="middle" fontWeight="800" fontSize="14" fill="#0E0D0B" fontFamily="monospace">E</text>
+        </svg>
+      );
     case 'verbal_memory':
       return (
         <svg viewBox="0 0 96 96" className="w-24 h-24">

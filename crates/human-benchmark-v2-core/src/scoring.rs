@@ -92,7 +92,8 @@ pub fn normalize_game_score(game: GameId, raw: f64) -> f64 {
             // 40 WPM => 45, 70 WPM => 70, 105 WPM => 88, 145 WPM => 96
             100.0 * (1.0 - (-0.019 * raw.max(0.0)).exp())
         }
-        GameId::PerceptCount
+        GameId::Wordle
+        | GameId::PerceptCount
         | GameId::PerceptTrack
         | GameId::PerceptAngle
         | GameId::PerceptTempo

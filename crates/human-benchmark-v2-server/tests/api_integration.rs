@@ -76,10 +76,10 @@ async fn full_stack_api_flow_and_anticheat() {
     let guest_token = guest_resp["token"].as_str().unwrap().to_string();
     assert_eq!(guest_resp["user"]["is_guest"], true);
 
-    // 3. List all 13 games
+    // 3. List all 14 games
     let (status, games) = json_request(&app, Method::GET, "/api/games", Some(&guest_token), None).await;
     assert_eq!(status, StatusCode::OK);
-    assert_eq!(games.as_array().unwrap().len(), 13);
+    assert_eq!(games.as_array().unwrap().len(), 14);
 
     // 4. Start challenge & test anti-cheat timing rejection
     let (status, start) = json_request(

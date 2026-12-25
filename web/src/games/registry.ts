@@ -12,6 +12,7 @@ import {
   Radio,
   Scissors,
   Sparkles,
+  Type,
   Zap,
 } from 'lucide-react';
 import type { GameCatalogItem, GameId, Pillar } from '../types/api';
@@ -61,6 +62,17 @@ export const DISCIPLINE_META: Record<GameId, DisciplineTheme> = {
     codename: 'GHOST RACE',
     howToPlay: 'Mechanical typing deck vs Ghost Pacemaker',
     badgeClass: 'bg-[#0E0D0B] text-[#FFF6E5] border-[#0E0D0B]',
+  },
+  wordle: {
+    accentHex: '#0E0D0B',
+    bgHex: '#FFB800',
+    inkText: true,
+    shadowColor: '#3DFFAE',
+    tiltClass: 'hover:rotate-1',
+    plainTitle: 'Wordle',
+    codename: '100 WORDS',
+    howToPlay: 'Crack 5-letter Indian-English words in 6 tries',
+    badgeClass: 'bg-[#0E0D0B] text-[#3DFFAE] border-[#0E0D0B]',
   },
   verbal_memory: {
     accentHex: '#0E0D0B',
@@ -200,6 +212,8 @@ export function getGameIcon(id: GameId) {
       return BookOpen;
     case 'typing_speed':
       return Keyboard;
+    case 'wordle':
+      return Type;
     case 'percept_count':
       return Sparkles;
     case 'percept_track':

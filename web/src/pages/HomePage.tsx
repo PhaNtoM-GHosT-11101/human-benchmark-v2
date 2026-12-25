@@ -142,7 +142,7 @@ export function HomePage({
               </span>
             </h1>
             <p className="text-sm sm:text-base font-medium text-[#0E0D0B]/75 max-w-xl">
-              Compare your reaction latency, visual memory, and perceptual accuracy across 13 real-time drills and live age brackets.
+              Compare your reaction latency, visual memory, and perceptual accuracy across 14 real-time drills and live age brackets.
             </p>
           </div>
 
@@ -318,7 +318,7 @@ export function HomePage({
               </div>
             </div>
             <div className="text-right font-mono-tabular">
-              <div className="text-xs font-extrabold">{neuro?.disciplines_completed ?? 0} / 13</div>
+              <div className="text-xs font-extrabold">{neuro?.disciplines_completed ?? 0} / 14</div>
               <div className="text-[10px] text-[#FFF6E5]/70">TESTS DONE</div>
             </div>
           </div>
@@ -612,7 +612,7 @@ export function HomePage({
               How is the 0–1000 Neuro-Index calculated?
             </h3>
             <p className="text-[#FFF6E5]/75">
-              Every test maps raw performance onto a calibrated 0–100 curve across five pillars (<strong>Reflex, Memory, Precision, Perception, Flow</strong>) and combines them with breadth across all 13 benchmarks.
+              Every test maps raw performance onto a calibrated 0–100 curve across five pillars (<strong>Reflex, Memory, Precision, Perception, Flow</strong>) and combines them with breadth across all 14 benchmarks.
             </p>
           </div>
           <div className="rounded-2xl bg-[#0E0D0B] border border-[#FFF6E5]/12 p-4 space-y-1.5">

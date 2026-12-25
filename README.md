@@ -14,15 +14,15 @@ Traditional cognitive test sites feel clinical and static; modern daily puzzles 
 
 1. **Daily Calibration Gauntlet (`/daily`)**: Every UTC day (`YYYY-MM-DD`) generates a deterministic 5-round perceptual gauntlet (*Dot Swarm, Ball Track, Angle Match, Beat Tempo, Line Split*). Every player worldwide receives the exact same challenge geometry, with animated ground-truth reveals, authoritative server grading (`0–100` precision index, `S+ / S / A / B / C / D` rank), daily streaks, and spoiler-free emoji scorecard sharing.
 2. **3-Minute Cognitive Brain Sprint (`/combine`)**: Chain 5 core Human Benchmark disciplines (*Reaction Time → Aim Trainer → Chimp Test → Number Memory → Typing Speed*) into one seamless gauntlet producing a unified Cognitive Tier & Radar Report.
-3. **Distraction-Free Focus Arena (`/play/:slug`)**: Launch any of the 13 cognitive or perceptual tests inside a focused fullscreen studio workspace free from bottom pill walls or footer noise, backed by instant previous-run history and age-group medians.
+3. **Distraction-Free Focus Arena (`/play/:slug`)**: Launch any of the 14 cognitive or perceptual tests inside a focused fullscreen studio workspace free from bottom pill walls or footer noise, backed by instant previous-run history and age-group medians.
 4. **Name & Age Participation + Live Community Poll**: Visitors enter directly with their **Name & Age** (or register a password-protected handle via Argon2id), unlock live **Community Poll** voting, track benchmarks by **Age Bracket** (`<18`, `18-24`, `25-34`, `35-44`, `45+`), and see real-time pool statistics update across WebSockets (`SEED_DEMO=1` initializes baseline community telemetry on an empty DB).
 5. **Unified Neuro-Index (0–1000) & 5-Axis Cognitive Radar**: Combines personal bests across five pillars (*Reflex, Precision, Memory, Perception, Flow*) into an evolving radar profile and progression tier (*Initiate → Operative → Tactician → Prodigy → Savant → Apex*).
 
 ---
 
-## All 13 Disciplines
+## All 14 Disciplines
 
-### Cognitive & Motor Suite (8)
+### Cognitive & Motor Suite (9)
 | Discipline | Slug | Pillar | Metric | Description |
 | :--- | :--- | :--- | :--- | :--- |
 | **Hyper-Reflex** | `reaction_time` | Reflex | `ms` | 5-trial `performance.now()` visual reflex protocol with false-start detection |
@@ -33,6 +33,7 @@ Traditional cognitive test sites feel clinical and static; modern daily puzzles 
 | **Digit Horizon** | `number_memory` | Memory | `digits` | Progressive digit string recall under timed exposure |
 | **Lexicon Pulse** | `verbal_memory` | Flow | `score` | High-speed `SEEN` vs `NEW` vocabulary classification (`S`/`N` hotkeys) |
 | **Velocity Keys** | `typing_speed` | Flow | `WPM` | Real-time net WPM and accuracy calibration over curated passages |
+| **Wordle** | `wordle` | Flow | `pts` | 6-guess 5-letter word puzzle drawn from 100 common Indian-English words (Random & Daily modes) |
 
 ### Perceptual & Psychophysical Lab (5)
 | Discipline | Slug | Pillar | Metric | Description |
@@ -100,7 +101,7 @@ human-benchmark-v2/
 │   ├── human-benchmark-v2-core/     # Shared Rust domain specs, Mulberry32 PRNG, daily generator, psychophysical scoring, histograms
 │   └── human-benchmark-v2-server/   # Axum HTTP + WebSocket server, SQLite WAL + Turso sync, Google Sign-In, Argon2id auth, SPA embed
 ├── render.yaml                      # One-click Render Free Docker Blueprint
-├── web/                             # React 19 + TypeScript + Vite + Tailwind CSS v4 PWA frontend & 13 interactive game engines
+├── web/                             # React 19 + TypeScript + Vite + Tailwind CSS v4 PWA frontend & 14 interactive game engines
 ├── docs/                            # Architecture, API Reference, Psychophysics Scoring Science, Deployment & Contributing Guide
 ├── scripts/                         # Build & dev scripts
 ├── Dockerfile                       # Multi-stage minimal container image

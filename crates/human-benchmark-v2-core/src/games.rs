@@ -11,6 +11,7 @@ pub enum GameId {
     NumberMemory,
     VerbalMemory,
     TypingSpeed,
+    Wordle,
     PerceptCount,
     PerceptTrack,
     PerceptAngle,
@@ -56,7 +57,7 @@ pub struct GameSpec {
 }
 
 impl GameId {
-    pub const ALL: [GameId; 13] = [
+    pub const ALL: [GameId; 14] = [
         GameId::ReactionTime,
         GameId::AimTrainer,
         GameId::SequenceMemory,
@@ -65,6 +66,7 @@ impl GameId {
         GameId::NumberMemory,
         GameId::VerbalMemory,
         GameId::TypingSpeed,
+        GameId::Wordle,
         GameId::PerceptCount,
         GameId::PerceptTrack,
         GameId::PerceptAngle,
@@ -233,6 +235,24 @@ impl GameId {
                 domain_max: 150.0,
                 prior_mean: 64.0,
                 prior_std: 22.0,
+            },
+            GameId::Wordle => GameSpec {
+                id: *self,
+                slug: "wordle",
+                name: "Wordle",
+                short_name: "Wordle",
+                tagline: "Guess the 5-letter word in 6 tries (100 common Indian-English words)",
+                category: GameCategory::Cognitive,
+                pillar: Pillar::Flow,
+                unit: "pts",
+                higher_is_better: true,
+                min_plausible_raw: 0.0,
+                max_plausible_raw: 100.0,
+                min_duration_ms: 1500,
+                domain_min: 0.0,
+                domain_max: 100.0,
+                prior_mean: 66.0,
+                prior_std: 18.0,
             },
             GameId::PerceptCount => GameSpec {
                 id: *self,

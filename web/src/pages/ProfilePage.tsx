@@ -78,8 +78,8 @@ export function ProfilePage({ games, onNavigate, onOpenAuth, refreshTick }: Prof
     },
     {
       title: 'Full Spectrum',
-      unlocked: profile.neuro_profile.disciplines_completed >= 13,
-      hint: 'Record runs in all 13 disciplines',
+      unlocked: profile.neuro_profile.disciplines_completed >= 14,
+      hint: 'Record runs in all 14 disciplines',
     },
   ];
 
@@ -141,7 +141,7 @@ export function ProfilePage({ games, onNavigate, onOpenAuth, refreshTick }: Prof
             <div className="rounded-2xl bg-[#FF73E6] text-[#0E0D0B] border-2 border-[#0E0D0B] p-3">
               <div className="text-[10px] uppercase font-bold text-[#0E0D0B]/70">Completed</div>
               <div className="text-2xl font-display font-extrabold">
-                {profile.neuro_profile.disciplines_completed}/13
+                {profile.neuro_profile.disciplines_completed}/14
               </div>
               <div className="text-xs font-bold text-[#0E0D0B]/70">{profile.total_daily_completed} dailies</div>
             </div>

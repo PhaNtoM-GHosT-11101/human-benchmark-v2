@@ -84,7 +84,7 @@ Returns the current `UserRecord` or `null`.
 ## Disciplines & Ranked Runs
 
 ### `GET /api/games`
-Lists all 13 disciplines with specs, global live run counts, and the authenticated user's personal bests.
+Lists all 14 disciplines with specs, global live run counts, and the authenticated user's personal bests.
 
 ### `GET /api/stats/{game_id}`
 Returns the 60-bin population histogram (`bins`, `mean`, `median`, `real_runs`), plus `user_recent_runs` (if authenticated) and `age_stats` breakdown by age bracket.
@@ -154,7 +154,7 @@ Returns top 50 Daily Gauntlet scores for the specified UTC day.
 Returns top players ordered by composite `Neuro-Index` (`game=overall`) or raw precision metric (`game=<slug>`).
 
 ### `GET /api/profile?username=<optional>`
-Returns full `NeuroProfile` (5-pillar radar scores + composite `neuro_index`), personal bests across all 13 disciplines, daily streaks, and recent 25 telemetry runs.
+Returns full `NeuroProfile` (5-pillar radar scores + composite `neuro_index`), personal bests across all 14 disciplines, daily streaks, and recent 25 telemetry runs.
 
 ---
 

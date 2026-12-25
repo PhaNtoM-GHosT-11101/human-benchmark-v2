@@ -5,7 +5,7 @@ Human Benchmark v2 is engineered around **sub-millisecond backend latency**, **s
 ## 1. Crate & Workspace Layout
 
 - **`human-benchmark-v2-core`** (`crates/human-benchmark-v2-core`): Pure synchronous library crate with zero I/O dependencies. Contains:
-  - `games`: Metadata, units, optimization direction (`higher_is_better`), physical telemetry plausibility limits, and population prior parameters for all 13 disciplines.
+  - `games`: Metadata, units, optimization direction (`higher_is_better`), physical telemetry plausibility limits, and population prior parameters for all 14 disciplines.
   - `prng`: SHA-256 + `Mulberry32` deterministic generator matching client-side TypeScript arithmetic bit-for-bit.
   - `daily`: Deterministic UTC daily 5-round gauntlet generator (`generate_daily`) and authoritative server-side grader (`evaluate_daily`) + fixed-timestep ballistic trajectory simulator (`dt = 1/120s`).
   - `scoring`: Continuous psychophysical precision formulas, universal `0–100` normalization curves, grade mapping (`S+` to `D`), and 5-pillar `NeuroProfile` / `Neuro-Index` computation.

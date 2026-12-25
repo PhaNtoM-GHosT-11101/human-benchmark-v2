@@ -139,7 +139,7 @@ export function LeaderboardPage({ games, publicConfig, onNavigate }: Leaderboard
                     </td>
                     <td className="py-3 pr-2 hidden sm:table-cell text-right text-[#FFF6E5]/85 whitespace-nowrap">
                       {selected === 'overall'
-                        ? `${Math.round(r.raw_value)}/13`
+                        ? `${Math.round(r.raw_value)}/14`
                         : activeGame
                         ? formatRawMetric(r.raw_value, activeGame.unit)
                         : r.raw_value}

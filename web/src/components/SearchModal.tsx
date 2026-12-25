@@ -14,6 +14,7 @@ const KEYWORD_SYNONYMS: Record<string, string> = {
   reaction_time: 'reflex speed ms fast click f1 audio reaction benchmark',
   aim_trainer: 'mouse cursor target shooter precision ms click accuracy',
   typing_speed: 'wpm keyboard words speed pace quotes code mechanical',
+  wordle: 'wordle 5 letter word puzzle indian english dictionary daily guess',
   verbal_memory: 'vocabulary words seen new flashcards recall language',
   chimp_test: 'primate working memory eidetic numbers monkey grid',
   visual_memory: 'squares pattern tiles matrix spatial memory 3d',
@@ -179,7 +180,7 @@ export function SearchModal({ open, games, onClose, onNavigate }: SearchModalPro
                 choose(results[cursor].path);
               }
             }}
-            placeholder="Search all 13 brain tests, leaderboard, daily, ads..."
+            placeholder="Search all 14 brain tests, leaderboard, daily, ads..."
             className="w-full bg-transparent text-base sm:text-sm font-semibold text-[#0E0D0B] placeholder:text-[#0E0D0B]/45 focus:outline-none"
           />
           <button

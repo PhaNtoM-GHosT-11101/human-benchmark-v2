@@ -30,6 +30,7 @@ fn plain_game_name(id: GameId) -> &'static str {
         GameId::AimTrainer => "Aim Trainer Test",
         GameId::TypingSpeed => "Typing Speed Test (WPM)",
         GameId::VerbalMemory => "Verbal Memory Test",
+        GameId::Wordle => "Wordle (5-Letter Word Game)",
         GameId::ChimpTest => "Chimp Test",
         GameId::VisualMemory => "Visual Memory Test",
         GameId::SequenceMemory => "Sequence Memory Test",
@@ -228,7 +229,7 @@ fn render_seo_html(
                         "name": "What tests are included in Human Benchmark v2?",
                         "acceptedAnswer": {
                             "@type": "Answer",
-                            "text": "Human Benchmark v2 features 13 interactive disciplines: Reaction Time, Aim Trainer, Chimp Test, Visual Memory, Number Memory, Sequence Memory, Verbal Memory, Typing Speed, plus 5 daily perceptual challenges (Dot Swarm, Ball Track, Angle Match, Beat Tempo, and Line Split)."
+                            "text": "Human Benchmark v2 features 14 interactive disciplines: Reaction Time, Aim Trainer, Chimp Test, Visual Memory, Number Memory, Sequence Memory, Verbal Memory, Typing Speed, Wordle, plus 5 daily perceptual challenges (Dot Swarm, Ball Track, Angle Match, Beat Tempo, and Line Split)."
                         }
                     },
                     {
@@ -274,7 +275,7 @@ fn render_seo_html(
     );
     html = html.replacen("</head>", &seo_head_extra, 1);
 
-    let crawler_fallback = "<noscript><main><h1>Human Benchmark v2</h1><p>Measure your reaction time, aim trainer speed, chimp memory, typing speed WPM, visual memory, number memory, sequence memory, verbal memory, and daily perceptual challenges.</p><ul><li><a href=\"/play/reaction_time\">Reaction Time Test</a></li><li><a href=\"/play/aim_trainer\">Aim Trainer Test</a></li><li><a href=\"/play/typing_speed\">Typing Speed Test</a></li><li><a href=\"/play/chimp_test\">Chimp Test</a></li><li><a href=\"/play/visual_memory\">Visual Memory Test</a></li><li><a href=\"/play/number_memory\">Number Memory Test</a></li><li><a href=\"/play/sequence_memory\">Sequence Memory Test</a></li><li><a href=\"/play/verbal_memory\">Verbal Memory Test</a></li><li><a href=\"/daily\">Daily Challenge</a></li><li><a href=\"/leaderboard\">Global Standings</a></li></ul></main></noscript></body>";
+    let crawler_fallback = "<noscript><main><h1>Human Benchmark v2</h1><p>Measure your reaction time, aim trainer speed, chimp memory, typing speed WPM, Wordle, visual memory, number memory, sequence memory, verbal memory, and daily perceptual challenges.</p><ul><li><a href=\"/play/reaction_time\">Reaction Time Test</a></li><li><a href=\"/play/aim_trainer\">Aim Trainer Test</a></li><li><a href=\"/play/typing_speed\">Typing Speed Test</a></li><li><a href=\"/play/wordle\">Wordle</a></li><li><a href=\"/play/chimp_test\">Chimp Test</a></li><li><a href=\"/play/visual_memory\">Visual Memory Test</a></li><li><a href=\"/play/number_memory\">Number Memory Test</a></li><li><a href=\"/play/sequence_memory\">Sequence Memory Test</a></li><li><a href=\"/play/verbal_memory\">Verbal Memory Test</a></li><li><a href=\"/daily\">Daily Challenge</a></li><li><a href=\"/leaderboard\">Global Standings</a></li></ul></main></noscript></body>";
     html = html.replacen("</body>", crawler_fallback, 1);
 
     html.into_bytes()

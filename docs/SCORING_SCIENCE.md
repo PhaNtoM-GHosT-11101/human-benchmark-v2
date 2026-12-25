@@ -52,9 +52,9 @@ $$
 
 Each discipline maps to one of five pillars: **Reflex**, **Precision**, **Memory**, **Perception**, and **Flow**.
 - Each pillar score equals the mean of your personal-best normalized scores within that pillar.
-- Composite **Neuro-Index** applies a coverage factor encouraging breadth across all 13 disciplines:
+- Composite **Neuro-Index** applies a coverage factor encouraging breadth across all 14 disciplines:
 $$
-\text{Coverage} = \min\!\left(1.0,\; 0.55 + 0.45 \cdot \frac{\text{Disciplines Completed}}{13}\right)
+\text{Coverage} = \min\!\left(1.0,\; 0.55 + 0.45 \cdot \frac{\text{Disciplines Completed}}{14}\right)
 $$
 $$
 \text{Neuro-Index} = \text{round}\big(\overline{\text{Active Pillars}} \times 10 \times \text{Coverage}\big)

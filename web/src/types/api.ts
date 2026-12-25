@@ -7,6 +7,7 @@ export type GameId =
   | 'number_memory'
   | 'verbal_memory'
   | 'typing_speed'
+  | 'wordle'
   | 'percept_count'
   | 'percept_track'
   | 'percept_angle'
