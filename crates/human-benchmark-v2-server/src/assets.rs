@@ -52,8 +52,8 @@ fn seo_for_path(path: &str) -> SeoMeta {
         return SeoMeta {
             title: format!("{friendly} — Human Benchmark v2"),
             description: format!(
-                "Play {friendly} on Human Benchmark v2. {} Global pool average: {:.0} {}. Instant percentile curve & age-bracket rankings.",
-                spec.tagline, spec.prior_mean, spec.unit
+                "Play {friendly} on Human Benchmark v2. {}. Real-player percentile chart & age-bracket rankings — free, no signup required.",
+                spec.tagline.trim_end_matches('.')
             ),
             keywords: format!(
                 "{}, {}, human benchmark v2, cognitive test, brain benchmark, age bracket percentile",

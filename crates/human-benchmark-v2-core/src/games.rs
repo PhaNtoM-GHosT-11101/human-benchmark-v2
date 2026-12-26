@@ -241,7 +241,7 @@ impl GameId {
                 slug: "wordle",
                 name: "Wordle",
                 short_name: "Wordle",
-                tagline: "Guess the 5-letter word in 6 tries (100 common Indian-English words)",
+                tagline: "Guess the 5-letter word in 6 tries (100 common everyday English words)",
                 category: GameCategory::Cognitive,
                 pillar: Pillar::Flow,
                 unit: "pts",
