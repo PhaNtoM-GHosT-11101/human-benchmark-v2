@@ -15,6 +15,7 @@ import {
   type LetterState,
   type WordleMode,
 } from './wordleWords';
+import { isValidWordleGuess } from './wordleDictionary';
 import { soundEngine } from '../lib/audio';
 
 interface Props {
@@ -73,12 +74,23 @@ export function WordleGame({ onBeginRun, onComplete }: Props) {
   const [current, setCurrent] = useState<string>('');
   const [status, setStatus] = useState<'playing' | 'won' | 'lost'>('playing');
   const [notice, setNotice] = useState<string | null>(null);
+  const [isShaking, setIsShaking] = useState(false);
   const [copied, setCopied] = useState(false);
 
   const startedRef = useRef(false);
   const startMsRef = useRef<number>(0);
   const finalDurationRef = useRef<number>(0);
   const noticeTimerRef = useRef<number | null>(null);
+  const shakeTimerRef = useRef<number | null>(null);
+
+  const triggerShake = useCallback(() => {
+    setIsShaking(false);
+    if (shakeTimerRef.current !== null) {
+      window.clearTimeout(shakeTimerRef.current);
+    }
+    window.requestAnimationFrame(() => setIsShaking(true));
+    shakeTimerRef.current = window.setTimeout(() => setIsShaking(false), 320);
+  }, []);
 
   const showNotice = useCallback((msg: string) => {
     setNotice(msg);
@@ -92,6 +104,9 @@ export function WordleGame({ onBeginRun, onComplete }: Props) {
     return () => {
       if (noticeTimerRef.current !== null) {
         window.clearTimeout(noticeTimerRef.current);
+      }
+      if (shakeTimerRef.current !== null) {
+        window.clearTimeout(shakeTimerRef.current);
       }
     };
   }, []);
@@ -112,6 +127,7 @@ export function WordleGame({ onBeginRun, onComplete }: Props) {
     setCurrent('');
     setStatus('playing');
     setNotice(null);
+    setIsShaking(false);
     setCopied(false);
     startedRef.current = false;
     startMsRef.current = 0;
@@ -161,6 +177,13 @@ export function WordleGame({ onBeginRun, onComplete }: Props) {
     }
     if (current.length < WORD_LENGTH) {
       showNotice(`Need ${WORD_LENGTH} letters`);
+      triggerShake();
+      return;
+    }
+    if (!isValidWordleGuess(current)) {
+      showNotice('Not in word list');
+      triggerShake();
+      soundEngine.error();
       return;
     }
 
@@ -184,7 +207,7 @@ export function WordleGame({ onBeginRun, onComplete }: Props) {
     } else {
       soundEngine.tick(520, 0.045, 0.035);
     }
-  }, [current, ensureStarted, handleSaveResult, rows, showNotice, status, target]);
+  }, [current, ensureStarted, handleSaveResult, rows, showNotice, status, target, triggerShake]);
 
   const handleKeyPress = useCallback(
     (rawKey: string) => {
@@ -295,7 +318,7 @@ export function WordleGame({ onBeginRun, onComplete }: Props) {
           </span>
         ) : status === 'playing' ? (
           <p className="text-xs font-mono-tabular text-[#FFF6E5]/65 text-center">
-            Type any 5-letter guess · <span className="text-[#3DFFAE] font-bold">Green</span> exact ·{' '}
+            Enter a valid 5-letter English word · <span className="text-[#3DFFAE] font-bold">Green</span> exact ·{' '}
             <span className="text-[#FFB800] font-bold">Amber</span> wrong spot · Answers from{' '}
             {WORDLE_WORDS.length} common English words
           </p>
@@ -308,7 +331,10 @@ export function WordleGame({ onBeginRun, onComplete }: Props) {
           const submitted = rows[rowIdx];
           const isActive = status === 'playing' && rowIdx === rows.length;
           return (
-            <div key={rowIdx} className="grid grid-cols-5 gap-2">
+            <div
+              key={rowIdx}
+              className={`grid grid-cols-5 gap-2 ${isActive && isShaking ? 'animate-shake' : ''}`}
+            >
               {Array.from({ length: WORD_LENGTH }).map((__, colIdx) => {
                 const letter = submitted
                   ? submitted.guess[colIdx]
